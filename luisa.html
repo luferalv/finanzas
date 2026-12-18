@@ -231,10 +231,12 @@ function quincenasCard(k,m,c){
     <div class="stat"><div class="lbl">💰 Pago del 30</div><div class="val">${fmt(Math.round(q2/1000)*1000)}</div>${lista(2)}</div></div>
     ${sinT?`<p class="help" style="margin:8px 0 0">Mitad y mitad (${fmt(sinT)}): ${[...sin.map(x=>esc(x.nombre)),c.ss.total?"seguridad social":"",c.cuotas?"cuotas de deudas":"",c.provPlan?"Pagos del año":"",c.metaPlan?"metas":""].filter(Boolean).join(", ")}.</p>`:""}</div>`;
 }
+// Cuota de una deuda en un mes: la del mes si se escribió (las tarjetas cambian), si no la habitual; 0 si ya se pagó por fuera
+const cuotaMes=(d,k)=>d.pagado&&d.pagado[k]?0:(d.cuotas&&d.cuotas[k]!=null?d.cuotas[k]:d.cuota);
 function calc(k){
   const m=S.meses[k],ing=ingMes(k),b3=base3(k),ref=ing||b3;
   const ssOn=m.ssOn!==false;const ss0=segSocial(trabMes(k)||(ing?0:b3));const ss=ssOn?ss0:{ibc:0,salud:0,pension:0,arl:0,fsp:0,total:0};
-  const cuotas=S.deudas.filter(d=>saldoDeuda(d,k)>0).reduce((s,d)=>s+d.cuota,0);
+  const cuotas=S.deudas.filter(d=>saldoDeuda(d,k)>0).reduce((s,d)=>s+cuotaMes(d,k),0);
   const t={ahorro:{plan:0,real:0},esencial:{plan:0,real:0},estilo:{plan:0,real:0}};
   m.cats.forEach(c=>{const plan=c.key==="ahorro"?Math.round(ref*S.cfg.ahorroPct/100):c.plan;t[c.tipo].plan+=plan;t[c.tipo].real+=c.r1+c.r2;});
   t.esencial.plan+=ss.total+cuotas; const abo=abonosMes(k); t.esencial.real+=m.ss.r1+m.ss.r2+abo;
@@ -367,9 +369,12 @@ function deudas(k,m,c,dis){
   const ord=[...ds].filter(x=>x.s>0).sort((a,b)=>met==="avalancha"?(b.d.tasa-a.d.tasa):(a.s-b.s));
   const tot=ds.reduce((s,x)=>s+Math.max(0,x.s),0),ini=S.deudas.reduce((s,d)=>s+d.saldoIni,0);
   const abMes=S.abonos.filter(a=>a.fecha.slice(0,7)===k).sort((a,b)=>b.fecha.localeCompare(a.fecha));
-  const card=(x,i)=>{const d=x.d,first=i===0&&x.s>0;const meses=d.cuota>0&&x.s>0?Math.ceil(x.s/d.cuota):0;
+  const card=(x,i)=>{const d=x.d,first=i===0&&x.s>0;const cm=cuotaMes(d,k),pag=!!(d.pagado&&d.pagado[k]),varia=d.cuotas&&d.cuotas[k]!=null,abD=S.abonos.filter(a=>a.deudaId===d.id&&a.fecha.slice(0,7)===k).reduce((s,a)=>s+a.monto,0);const meses=d.cuota>0&&x.s>0?Math.ceil(x.s/d.cuota):0;
     return `<div class="debt ${first?"first":""}"><div class="hd"><div class="rank">${x.s>0?i+1:"✓"}</div><input class="txt" data-deu="${d.id}" value="${esc(d.nombre)}" ${dis?"disabled":""}><label style="font-size:12px;white-space:nowrap;color:var(--muted)"><input type="checkbox" data-deutc="${d.id}" ${esTC(d)?"checked":""} ${dis?"disabled":""}> tarjeta</label>${dis?"":`<button class="btn x" data-deldeu="${d.id}">✕</button>`}</div>
-     <div class="fields"><label>Lo que debía al empezar${mi("d:"+d.id+":saldoIni",d.saldoIni,dis)}</label><label>Interés anual (E.A. %)<input class="money" inputmode="decimal" data-tasa="${d.id}" value="${d.tasa||""}" ${dis?"disabled":""}></label><label>Cuota mínima al mes${mi("d:"+d.id+":cuota",d.cuota,dis)}</label></div>
+     <div class="fields"><label>Lo que debía al empezar${mi("d:"+d.id+":saldoIni",d.saldoIni,dis)}</label><label>Interés anual (E.A. %)<input class="money" inputmode="decimal" data-tasa="${d.id}" value="${d.tasa||""}" ${dis?"disabled":""}></label><label>Cuota habitual${mi("d:"+d.id+":cuota",d.cuota,dis)}</label></div>
+     ${x.s>0?`<div class="row" style="margin-top:6px"><span>Cuota de ${nombreMes(k)}${esTC(d)?" <small>(la del extracto)</small>":""}</span>${pag?`<b class="pos">✓ Ya pagada</b>`:`<input class="money" inputmode="numeric" data-dcuota="${d.id}" value="$${miles(cm)}" ${dis?"disabled":""}>`}</div>
+     ${!pag&&abD>0&&cm>0?`<p class="help" style="margin:2px 0 0">${abD>=cm?"✓ Ya abonaste la cuota de este mes ("+fmt(abD)+").":"Abonado este mes: "+fmt(abD)+" · faltan "+fmt(cm-abD)+"."}</p>`:""}
+     ${dis?"":`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn small ghost" data-dpag="${d.id}">${pag?"Desmarcar: aún no la he pagado":"✓ Ya la pagué este mes"}</button>${varia&&!pag?`<button class="btn small ghost" data-dreset="${d.id}">Usar la cuota habitual</button>`:""}</div>`}`:""}
      <div class="row" style="margin-top:6px"><span>Debo hoy</span><b class="${x.s>0?"neg":"pos"}">${x.s>0?fmt(x.s):"¡Pagada! 🎉"}</b></div>
      ${d.saldoIni?meter(1-Math.max(0,x.s)/d.saldoIni,"var(--good)"):""}
      ${first?`<p class="help" style="margin:4px 0 0">👉 Esta va primero: todo lo extra que puedas, abónalo aquí. A las demás, solo la cuota mínima.</p>`:""}
@@ -386,7 +391,7 @@ function deudas(k,m,c,dis){
     <button class="btn" data-act="addAbono">Abonar</button></div>
     ${abMes.length?`<h3>Abonos de ${nombreMes(k)}</h3>`+abMes.map(a=>{const d=S.deudas.find(x=>x.id===a.deudaId);return `<div class="mv"><div class="ic out">💳</div><div class="tx"><b>${esc(d?d.nombre:"Deuda")}</b><small>${esc(a.fecha)}</small></div><b>${fmt(a.monto)}</b><button class="btn x" data-delab="${a.id}">✕</button></div>`;}).join(""):""}</div>`}
   ${meDeben(k,dis)}
-  <div class="card"><h2>En este orden</h2><p class="help">Escribe cuánto debías, el interés y la cuota. El orden se acomoda solo.</p>${lista.map(card).join("")}
+  <div class="card"><h2>En este orden</h2><p class="help">Escribe cuánto debías, el interés y la cuota habitual. Si la cuota cambia (como en las tarjetas, que suben con cada compra), escribe la de cada mes en "Cuota de…": solo cambia ese mes. Si ya pagaste la cuota y el saldo ya está al día, toca "Ya la pagué este mes" y no se cuenta en tu presupuesto. Para planear la de enero, cambia el mes arriba. El orden se acomoda solo.</p>${lista.map(card).join("")}
    ${dis?"":`<button class="btn ghost" data-act="addDeuda">+ Agregar deuda</button>`}</div>`;
 }
 
@@ -620,6 +625,9 @@ function bind(){
   Q("input[data-cfgck]",e=>{S.cfg[e.dataset.cfgck]=e.checked;up();},"change");
   Q("[data-delcat]",e=>{if(confirm("¿Quitar este gasto del presupuesto?")){const m=M();m.cats=m.cats.filter(x=>x.id!==e.dataset.delcat);up();}});
   Q("[data-cdia]",e=>{const x=M().cats.find(y=>y.id===e.dataset.cdia),d=Math.round(+e.value)||0;x.dia=d>=1&&d<=31?d:0;save();render();},"change");
+  Q("[data-dcuota]",e=>{const d=S.deudas.find(x=>x.id===e.dataset.dcuota);d.cuotas=d.cuotas||{};d.cuotas[S.actual]=parse(e.value);save();render();},"change");
+  Q("[data-dpag]",e=>{const d=S.deudas.find(x=>x.id===e.dataset.dpag);d.pagado=d.pagado||{};if(d.pagado[S.actual])delete d.pagado[S.actual];else d.pagado[S.actual]=true;save();render();});
+  Q("[data-dreset]",e=>{const d=S.deudas.find(x=>x.id===e.dataset.dreset);if(d.cuotas)delete d.cuotas[S.actual];save();render();});
   Q("[data-addcat]",e=>{const n=prompt("Nombre del gasto:");if(n){M().cats.push({id:uid(),tipo:e.dataset.addcat,nombre:n,plan:0,r1:0,r2:0,key:""});up();}});
   Q("[data-deling]",e=>{if(confirm("¿Borrar este pago?")){const m=M();m.ingresos=m.ingresos.filter(x=>x.id!==e.dataset.deling);up();}});
   Q("[data-deldeu]",e=>{if(confirm("¿Quitar esta deuda y sus abonos?")){S.deudas=S.deudas.filter(x=>x.id!==e.dataset.deldeu);S.abonos=S.abonos.filter(a=>a.deudaId!==e.dataset.deldeu);up();}});
