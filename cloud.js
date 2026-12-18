@@ -85,7 +85,23 @@ function subir() {
   localStorage.setItem(TSK, String(ts));
   setEstado("sub");
   const p = APP.kind === "hogar" ? updateDoc(ref, { data, ts, dev: DEV }) : setDoc(ref, { data, ts, dev: DEV });
-  p.then(() => setEstado("ok")).catch(e => { console.warn(e); setEstado("err"); });
+  p.then(() => { setEstado("ok"); if (APP.kind === "personal") autoCasa(); }).catch(e => { console.warn(e); setEstado("err"); });
+}
+// Las apps personales mandan solas su ingreso y aporte al Hogar cuando cambian.
+const ENVK = APP.key + "_envio";
+async function autoCasa() {
+  try {
+    if (!APP.envio) return;
+    const e = APP.envio(); if (!e.ingreso && !e.aporteQ1 && !e.aporteQ2) return;
+    const firma = JSON.stringify(e); if (localStorage.getItem(ENVK) === firma) return;
+    await window.Nube.enviarCasa(Object.assign({}, e, { enviado: new Date().toISOString() }));
+    localStorage.setItem(ENVK, firma); toast("🏡 Actualizado en la App Hogar");
+  } catch (x) { console.warn("autoCasa", x && x.message); }
+}
+function toast(t) {
+  let el = document.getElementById("nubeToast");
+  if (!el) { el = document.createElement("div"); el.id = "nubeToast"; el.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:90px;background:#1f2937;color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;z-index:99;box-shadow:0 6px 20px rgba(0,0,0,.25);max-width:90vw;text-align:center"; document.body.appendChild(el); }
+  el.textContent = t; el.style.display = "block"; clearTimeout(el._t); el._t = setTimeout(() => { el.style.display = "none"; }, 5000);
 }
 window.Nube = {
   push() { clearTimeout(timer); timer = setTimeout(subir, 700); },
@@ -128,7 +144,7 @@ function revisarEnvios(d) {
     try { const t = APP.aplicarEnvio(e); S.envAplicados[P] = e.enviado; llegaron.push(t); }
     catch (x) { S.envAplicados[P] = e.enviado; llegaron.push("⚠️ " + x.message); }
   }
-  if (llegaron.length) { window.Nube.push(); setTimeout(() => alert("📬 Llegó a la casa:\n" + llegaron.join("\n")), 300); }
+  if (llegaron.length) { window.Nube.push(); toast("📬 Llegó a la casa: " + llegaron.join(" · ")); }
 }
 function pintaHogar(d) {
   otros = (d.members || []).filter(m => m !== correo());
