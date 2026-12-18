@@ -339,7 +339,12 @@ function gastos(k,m,c,dis){
        <div class="switch ${c.ssOn?"on":""}" data-act="ssToggle" style="margin-top:8px;padding:8px 12px"><small>${c.ssOn?"Este mes la pago yo":"Este mes me la paga quien me contrata"}</small><div class="tg"></div></div>
        ${c.ssOn?`<div class="split"><label>Pagado 1ª quincena${mi("ss:r1",m.ss.r1,dis)}</label><label>Pagado 2ª quincena${mi("ss:r2",m.ss.r2,dis)}</label></div>
        <div class="meta"><span>IBC ${fmt(c.ss.ibc)} (40% del ingreso, mínimo 1 salario mínimo)</span></div>`:""}</div>
-       <div class="item"><div class="line1"><b style="flex:1">Cuotas de deudas</b><span class="auto">desde Deudas</span><b>${fmt(c.cuotas)}</b></div><div class="meta"><span>Abonado este mes: <b>${fmt(c.abo)}</b>. Se registra en la pestaña Deudas.</span></div></div>`;}
+       <div class="item"><div class="line1"><b style="flex:1">Cuotas de deudas</b><span class="auto">desde Deudas</span><b>${fmt(c.cuotas)}</b></div><div class="meta"><span>Abonado este mes: <b>${fmt(c.abo)}</b>. Se registra en la pestaña Deudas.</span></div></div>`;
+      const fp=S.fondos.filter(f=>f.tipo==="prov"&&cuotaFondo(f,k)>0);
+      if(fp.length||c.provPlan)extra+=`<div class="item"><div class="line1"><b style="flex:1">📆 Pagos del año</b><span class="auto">desde Pagos del año</span><b>${fmt(c.provPlan)}</b></div>
+       ${fp.map(f=>{const cu=cuotaFondo(f,k),ap=aportesFondo(f,k);return `<div class="row"><span>${esc(f.nombre)} <small>· vence ${esc(f.fecha)}</small></span><span><b class="${ap>=cu?"pos":""}">${fmt(ap)}</b> de ${fmt(cu)}</span></div>`;}).join("")}
+       <div class="meta"><span>Apartado este mes: <b>${fmt(c.provReal)}</b>${c.provPlan>c.provReal?" · falta "+fmt(c.provPlan-c.provReal):" ✓"}. Se aparta en la pestaña Pagos del año.</span></div></div>`;}
+    if(tipo==="ahorro"&&c.metaPlan){extra+=`<div class="item"><div class="line1"><b style="flex:1">🎯 Metas</b><span class="auto">desde Metas</span><b>${fmt(c.metaPlan)}</b></div><div class="meta"><span>Apartado este mes: <b>${fmt(c.metaReal)}</b>. Se aparta en la pestaña Metas.</span></div></div>`;}
     const rows=cats.map(x=>{const plan=x.key==="ahorro"?Math.round(c.ref*S.cfg.ahorroPct/100):x.plan,r=x.r1+x.r2;
       return `<div class="item"><div class="line1"><input class="txt" data-cat="${x.id}" value="${esc(x.nombre)}" ${dis||x.key?"disabled":""}>
        <input class="txt" type="number" inputmode="numeric" min="1" max="31" placeholder="Día" data-cdia="${x.id}" value="${x.dia||""}" style="width:56px;text-align:center" ${dis?"disabled":""} aria-label="Día de pago" title="Día del mes en que se paga">
