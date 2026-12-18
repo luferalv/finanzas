@@ -160,6 +160,8 @@ function save(){localStorage.setItem(KEY,JSON.stringify(S));if(window.Nube)windo
 const M=()=>S.meses[S.actual];
 
 function saldoCuenta(cta,hasta){return S.mov.filter(v=>v.cuenta===cta&&v.fecha.slice(0,7)<=hasta).reduce((s,v)=>s+(v.tipo==="aporte"?v.monto:-v.monto),0);}
+// Con qué pago se cubre cada gasto: día 15-29 → pago del 15; día 30-31 y 1-14 → pago del 30 (el de 1-14 es del mes siguiente); sin día → mitad y mitad
+const qDe=g=>{const d=+g.dia||0;return !d?0:(d>=15&&d<=29?1:2);};
 function calc(k){
   const m=S.meses[k], tI=m.ingresos.L+m.ingresos.A, pL=tI>0?m.ingresos.L/tI:.5, pA=1-pL;
   let plan=0,real=0,uL=0,uA=0; m.gastos.forEach(g=>{plan+=g.plan;const a=g.Lq1+g.Lq2,b=g.Aq1+g.Aq2;uL+=a;uA+=b;real+=a+b;});
@@ -167,7 +169,9 @@ function calc(k){
   const cim=p=>S.mov.filter(v=>v.tipo==="aporte"&&v.persona===p&&v.fecha.slice(0,7)===k).reduce((s,v)=>s+v.monto,0);
   const cimL=cim("L"),cimA=cim("A");
   const fin=p=>{const f=m.fondo[p];return f.ini+f.q1+f.q2-(p==="L"?uL+metaL+cimL:uA+metaA+cimA);};
-  return{tI,pL,pA,plan,real,uL,uA,metaL,metaA,cimL,cimA,tocaL:plan*pL,tocaA:plan*pA,
+  let q1=0,q2=0;m.gastos.forEach(g=>{const q=qDe(g);if(q===1)q1+=g.plan;else if(q===2)q2+=g.plan;else{q1+=g.plan/2;q2+=g.plan/2;}});
+  const red=x=>Math.round(x/1000)*1000;
+  return{tI,pL,pA,plan,real,q1,q2,apL1:red(q1*pL),apL2:red(q2*pL),apA1:red(q1*pA),apA2:red(q2*pA),uL,uA,metaL,metaA,cimL,cimA,tocaL:plan*pL,tocaA:plan*pA,
     puesL:m.fondo.L.q1+m.fondo.L.q2,puesA:m.fondo.A.q1+m.fondo.A.q2,finL:fin("L"),finA:fin("A"),
     shareL:m.ingresos.L>0?plan*pL/m.ingresos.L:0,shareA:m.ingresos.A>0?plan*pA/m.ingresos.A:0};
 }
@@ -205,9 +209,10 @@ function inicio(k,m,c){
   return `<div class="card"><h2>${nombreMes(k)} de un vistazo</h2>
     <div class="grid3" style="margin-top:10px">
       <div class="stat"><div class="lbl">Gastos del hogar</div><div class="val">${fmt(c.plan)}</div><div class="help" style="margin:4px 0 0">Pagado hasta hoy: ${fmt(c.real)}</div></div>
-      <div class="stat L"><div class="lbl">Le toca a Luisa · ${pct(c.pL)}</div><div class="val tL">${fmt(c.tocaL)}</div><div class="help" style="margin:4px 0 0">${fmt(c.tocaL/2)} por quincena</div></div>
-      <div class="stat A"><div class="lbl">Le toca a Andrés · ${pct(c.pA)}</div><div class="val tA">${fmt(c.tocaA)}</div><div class="help" style="margin:4px 0 0">${fmt(c.tocaA/2)} por quincena</div></div>
+      <div class="stat L"><div class="lbl">Le toca a Luisa · ${pct(c.pL)}</div><div class="val tL">${fmt(c.tocaL)}</div><div class="help" style="margin:4px 0 0">Pago del 15: <b>${fmt(c.apL1)}</b><br>Pago del 30: <b>${fmt(c.apL2)}</b></div></div>
+      <div class="stat A"><div class="lbl">Le toca a Andrés · ${pct(c.pA)}</div><div class="val tA">${fmt(c.tocaA)}</div><div class="help" style="margin:4px 0 0">Pago del 15: <b>${fmt(c.apA1)}</b><br>Pago del 30: <b>${fmt(c.apA2)}</b></div></div>
     </div></div>
+  ${quincenas(k,m,c)}
   <div class="card"><h2>¿Se cumple el 50%?</h2>
     <p class="help">La regla dice que los esenciales de cada uno no pasen del 50% de su ingreso. La casa es la parte más grande de esos esenciales, así que aquí se ve cuánto se lleva del ingreso de cada uno. El chequeo completo, con transporte, salud y seguridad social, lo hace la app personal.</p>
     ${luz50("L",c.shareL)}${luz50("A",c.shareA)}</div>
@@ -217,11 +222,29 @@ function inicio(k,m,c){
   <div class="remember"><h3>✨ Recuerda</h3><ul>
     <li><b>Págate primero:</b> el ahorro sale el día que te pagan, antes que cualquier gasto.</li>
     <li><b>20 / 50 / 30:</b> mínimo 20% a tu futuro, máximo 50% a esenciales, máximo 30% a gustos.</li>
-    <li><b>El sobrante de la 2ª quincena</b> se queda en el fondo del hogar y cubre la 1ª quincena del mes que viene.</li>
+    <li><b>El pago del 30</b> cubre lo que vence a principios del mes que viene: apártalo apenas te paguen.</li>
     <li><b>Primero los cimientos:</b> imprevistos → pagar deudas → oxígeno → metas e inversión.</li>
     <li><b>Cuentas separadas de verdad,</b> no bolsillos: si están juntas, la plata se gasta igual.</li></ul></div>`;
 }
 
+function quincenas(k,m,c){
+  const nx=nombreMes(sigMes(k)),it=m.gastos.filter(g=>g.plan>0);
+  const lista=q=>{const xs=it.filter(g=>qDe(g)===q).sort((a,b)=>((+a.dia<15?+a.dia+31:+a.dia)-(+b.dia<15?+b.dia+31:+b.dia)));
+    return xs.length?xs.map(g=>`<div class="row"><span>${esc(g.nombre)} <small>· día ${g.dia}${q===2&&+g.dia<15?" de "+nx:""}</small></span><b>${fmt(g.plan)}</b></div>`).join(""):`<p class="help" style="margin:4px 0">Ningún gasto con fecha en esta quincena.</p>`;};
+  const sin=it.filter(g=>!qDe(g)),sinT=sin.reduce((s,g)=>s+g.plan,0);
+  const f=m.fondo,ok=(a,b)=>b?(a>=b?`<span class="pos">✓ ${fmt(a)}</span>`:`<span class="neg">${fmt(a)} · faltan ${fmt(b-a)}</span>`):fmt(a);
+  return `<div class="card"><h2>📅 Cuánto aparta cada uno por quincena</h2>
+    <p class="help">Cada gasto de la casa tiene su día de pago (en la pestaña Gastos). Lo que vence del 15 al 29 sale del pago del 15. Lo que vence del 30 al 14 sale del pago del 30: así lo de principios de ${nx} ya queda apartado antes. Los gastos sin día se reparten mitad y mitad.</p>
+    <div class="grid2">
+     <div class="stat"><div class="lbl">💰 Pago del 15 · cubre ${fmt(c.q1)}</div>${lista(1)}
+       <div class="row"><span class="tL">Luisa aparta</span><b class="tL">${fmt(c.apL1)}</b></div><div class="row"><span class="tA">Andrés aparta</span><b class="tA">${fmt(c.apA1)}</b></div>
+       <div class="row"><span>Ya pusieron</span><b>${ok(f.L.q1,c.apL1)} / ${ok(f.A.q1,c.apA1)}</b></div></div>
+     <div class="stat"><div class="lbl">💰 Pago del 30 · cubre ${fmt(c.q2)}</div>${lista(2)}
+       <div class="row"><span class="tL">Luisa aparta</span><b class="tL">${fmt(c.apL2)}</b></div><div class="row"><span class="tA">Andrés aparta</span><b class="tA">${fmt(c.apA2)}</b></div>
+       <div class="row"><span>Ya pusieron</span><b>${ok(f.L.q2,c.apL2)} / ${ok(f.A.q2,c.apA2)}</b></div></div>
+    </div>
+    ${sin.length?`<p class="help" style="margin:8px 0 0">⚠️ ${sin.length} gasto${sin.length>1?"s":""} sin día de pago (${fmt(sinT)}): ${sin.map(g=>esc(g.nombre)).join(", ")}. Ponles el día en la pestaña Gastos para que el reparto sea exacto.</p>`:""}</div>`;
+}
 function persona(p,m,c,dis){
   const f=m.fondo[p],u=p==="L"?c.uL:c.uA,mt=p==="L"?c.metaL:c.metaA,ci=p==="L"?c.cimL:c.cimA,fin=p==="L"?c.finL:c.finA,toca=p==="L"?c.tocaL:c.tocaA,pues=p==="L"?c.puesL:c.puesA;
   return `<div class="card" style="border-top:5px solid var(--${p})"><h2 class="t${p}">${NOM[p]}</h2>
@@ -247,11 +270,11 @@ function gastos(k,m,c,dis){
     const items=m.gastos.filter(g=>g.grupo===gr), tot=items.reduce((s,g)=>s+g.plan,0), re=items.reduce((s,g)=>s+g.Lq1+g.Lq2+g.Aq1+g.Aq2,0);
     return `<div class="group"><div class="gh"><input data-grp="${gi}" value="${esc(gr)}" ${dis?"disabled":""} aria-label="Nombre de la categoría"><span class="gt">${fmt(re)} de ${fmt(tot)}</span>${dis?"":`<button class="btn x" title="Quitar categoría" data-delgrp="${gi}">🗑</button>`}</div>
     ${items.map(g=>{const r=g.Lq1+g.Lq2+g.Aq1+g.Aq2;return `<div class="item">
-      <div class="line1"><input class="txt" data-g="${g.id}" value="${esc(g.nombre)}" ${dis?"disabled":""}><span style="font-size:12px;color:var(--muted)">Planeado</span>${mi("g:"+g.id+":plan",g.plan,dis)}${dis?"":`<button class="btn x" title="Quitar" data-delg="${g.id}">✕</button>`}</div>
+      <div class="line1"><input class="txt" data-g="${g.id}" value="${esc(g.nombre)}" ${dis?"disabled":""}><span style="font-size:12px;color:var(--muted)">Día de pago</span><input class="txt" type="number" inputmode="numeric" min="1" max="31" placeholder="—" data-gdia="${g.id}" value="${g.dia||""}" style="width:56px;text-align:center" ${dis?"disabled":""} aria-label="Día de pago"><span style="font-size:12px;color:var(--muted)">Planeado</span>${mi("g:"+g.id+":plan",g.plan,dis)}${dis?"":`<button class="btn x" title="Quitar" data-delg="${g.id}">✕</button>`}</div>
       <div class="split"><label class="tL">Luisa · 1ª quincena${mi("g:"+g.id+":Lq1",g.Lq1,dis)}</label><label class="tL">Luisa · 2ª quincena${mi("g:"+g.id+":Lq2",g.Lq2,dis)}</label><label class="tA">Andrés · 1ª quincena${mi("g:"+g.id+":Aq1",g.Aq1,dis)}</label><label class="tA">Andrés · 2ª quincena${mi("g:"+g.id+":Aq2",g.Aq2,dis)}</label></div>
-      <div class="meta"><span>Toca Luisa <b class="tL">${fmt(g.plan*c.pL)}</b></span><span>Toca Andrés <b class="tA">${fmt(g.plan*c.pA)}</b></span><span>Pagado <b>${fmt(r)}</b></span>${g.plan?`<span class="${cl(g.plan-r)}">${r>g.plan?"Se pasó "+fmt(r-g.plan):"Falta "+fmt(g.plan-r)}</span>`:""}</div></div>`;}).join("")}
+      <div class="meta"><span>Toca Luisa <b class="tL">${fmt(g.plan*c.pL)}</b></span><span>Toca Andrés <b class="tA">${fmt(g.plan*c.pA)}</b></span><span>Pagado <b>${fmt(r)}</b></span>${qDe(g)?`<span>Sale del pago del ${qDe(g)===1?"15":"30"}</span>`:""}${g.plan?`<span class="${cl(g.plan-r)}">${r>g.plan?"Se pasó "+fmt(r-g.plan):"Falta "+fmt(g.plan-r)}</span>`:""}</div></div>`;}).join("")}
     ${dis?"":`<div class="item"><button class="btn small ghost" data-addg="${gi}">+ Agregar gasto aquí</button></div>`}</div>`;}).join("");
-  return `<div class="card"><h2>Gastos de la casa</h2><p class="help">El planeado se escribe una vez y se repite cada mes. Abajo, cuánto pagó cada uno en cada quincena. Toca un nombre para cambiarlo, ✕ para quitar un gasto y 🗑 para quitar una categoría.</p>
+  return `<div class="card"><h2>Gastos de la casa</h2><p class="help">El planeado y el día de pago se escriben una vez y se repiten cada mes. Abajo, cuánto pagó cada uno en cada quincena. Toca un nombre para cambiarlo, ✕ para quitar un gasto y 🗑 para quitar una categoría.</p>
     <div class="row"><span>Planeado</span><b>${fmt(c.plan)}</b></div><div class="row"><span>Pagado</span><b>${fmt(c.real)}</b></div></div>
     ${html}${dis?"":`<button class="btn" data-act="addgrp">+ Nueva categoría</button>`}`;
 }
@@ -325,6 +348,7 @@ function bind(){
   Q("input[data-mt]",e=>{M().metas.find(x=>x.id===e.dataset.mt)[e.dataset.f]=e.value;save();render();},"change");
   Q("[data-delg]",e=>{const m=M();m.gastos=m.gastos.filter(g=>g.id!==e.dataset.delg);save();render();});
   Q("[data-delgrp]",e=>{const gr=grupoN(e.dataset.delgrp);if(confirm("¿Quitar la categoría \""+gr+"\" con todos sus gastos?")){const m=M();m.gastos=m.gastos.filter(g=>g.grupo!==gr);save();render();}});
+  Q("[data-gdia]",e=>{const g=M().gastos.find(x=>x.id===e.dataset.gdia),d=Math.round(+e.value)||0;g.dia=d>=1&&d<=31?d:0;save();render();},"change");
   Q("[data-addg]",e=>{const gr=grupoN(e.dataset.addg),n=prompt("Nombre del gasto:");if(n){M().gastos.push({id:uid(),grupo:gr,nombre:n,plan:0,Lq1:0,Lq2:0,Aq1:0,Aq2:0});save();render();}});
   Q("[data-delmeta]",e=>{if(confirm("¿Quitar esta meta?")){const m=M();m.metas=m.metas.filter(x=>x.id!==e.dataset.delmeta);save();render();}});
   Q("[data-delmov]",e=>{if(confirm("¿Borrar este movimiento?")){S.mov=S.mov.filter(v=>v.id!==e.dataset.delmov);save();render();}});
@@ -352,7 +376,7 @@ function cerrar(){
   if(!confirm(`¿Cerrar ${nombreMes(k)}? Queda congelado y pasa todo a ${nombreMes(nk)}.`))return;
   m.cerrado=true;
   if(!S.meses[nk]){const n=mesNuevo();n.ingresos={...m.ingresos};
-    n.gastos=m.gastos.map(g=>({id:uid(),grupo:g.grupo,nombre:g.nombre,plan:g.plan,Lq1:0,Lq2:0,Aq1:0,Aq2:0}));
+    n.gastos=m.gastos.map(g=>({id:uid(),grupo:g.grupo,nombre:g.nombre,plan:g.plan,dia:g.dia||0,Lq1:0,Lq2:0,Aq1:0,Aq2:0}));
     n.metas=m.metas.map(x=>({id:uid(),nombre:x.nombre,objetivo:x.objetivo,fecha:x.fecha,acum:x.acum+x.L+x.A,L:0,A:0}));
     S.meses[nk]=n;}
   else{S.meses[nk].metas.forEach(x=>{const o=m.metas.find(y=>y.nombre===x.nombre);if(o)x.acum=o.acum+o.L+o.A;});}
@@ -395,7 +419,7 @@ document.getElementById("fileRestore").addEventListener("change",e=>leer(e.targe
 document.getElementById("prevM").addEventListener("click",()=>{const a=antMes(S.actual);if(S.meses[a]){S.actual=a;save();render();}else alert("No hay meses anteriores a "+nombreMes(S.actual)+".");});
 function planear(n){const ks=Object.keys(S.meses).sort(),base=S.meses[ks[ks.length-1]];if(S.meses[n])return true;
   if(!confirm("¿Empezar a planear "+nombreMes(n)+"? Se copia lo planeado de "+nombreMes(ks[ks.length-1])+". El mes actual sigue abierto: ciérralo cuando termine."))return false;
-  const nm=mesNuevo();nm.ingresos={...base.ingresos};nm.gastos=base.gastos.map(g=>({id:uid(),grupo:g.grupo,nombre:g.nombre,plan:g.plan,Lq1:0,Lq2:0,Aq1:0,Aq2:0}));
+  const nm=mesNuevo();nm.ingresos={...base.ingresos};nm.gastos=base.gastos.map(g=>({id:uid(),grupo:g.grupo,nombre:g.nombre,plan:g.plan,dia:g.dia||0,Lq1:0,Lq2:0,Aq1:0,Aq2:0}));
   nm.metas=base.metas.map(x=>({id:uid(),nombre:x.nombre,objetivo:x.objetivo,fecha:x.fecha,acum:x.acum+x.L+x.A,L:0,A:0}));S.meses[n]=nm;return true;}
 document.getElementById("nextM").addEventListener("click",()=>{const n=sigMes(S.actual);if(S.meses[n]||(n===sigMes(Object.keys(S.meses).sort().pop())&&planear(n))){S.actual=n;save();render();}});
 document.getElementById("mesNombre").addEventListener("change",e=>{const v=e.target.value;if(v==="__new"){const ks=Object.keys(S.meses).sort(),n=sigMes(ks[ks.length-1]);if(planear(n))S.actual=n;}else S.actual=v;save();render();window.scrollTo(0,0);});

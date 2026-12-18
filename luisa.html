@@ -514,7 +514,7 @@ function fondoCard(f,k,dis){const ac=acumFondo(f,"9999-12"),cu=cuotaFondo(f,k),a
    ${meter(p,p>=1?"var(--good)":"var(--pri)")}
    <div class="row"><span>Llevo ahorrado</span><b>${fmt(ac)} ${f.objetivo?"de "+fmt(f.objetivo):""}</b></div>
    ${!f.objetivo||!f.fecha?`<p class="help" style="margin:4px 0">Pon el valor y la fecha y te calculo la cuota mensual.</p>`:vencido?`<p class="help" style="margin:4px 0">⚠️ La fecha ya pasó. ${f.tipo==="prov"?"Si ya lo pagaste, toca \"Ya lo pagué\".":"Cambia la fecha si aún no la cumples."}</p>`:
-     `<div class="row"><span>Cuota de ${nombreMes(k)} <small>(${mr<=0?"vence este mes":"faltan "+mr+(mr===1?" mes":" meses")})</small></span><b style="font-size:17px">${fmt(cu)}</b></div><div class="row"><span>Aparté este mes</span><b class="${ap>=cu&&cu?"pos":""}">${fmt(ap)}</b></div>`}
+     `<div class="row"><span>Cuota de ${nombreMes(k)} <small>(${mr<=0?"vence este mes":"faltan "+mr+(mr===1?" mes":" meses")})</small></span><b style="font-size:17px">${fmt(cu)}</b></div>${cu?`<div class="row"><span>Por quincena (15 y 30)</span><b>${fmt(Math.ceil(cu/2000)*1000)}</b></div>`:""}<div class="row"><span>Aparté este mes</span><b class="${ap>=cu&&cu?"pos":""}">${fmt(ap)}</b></div>`}
    ${dis?"":`<div class="form"><input class="money" id="fa_${f.id}" inputmode="numeric" placeholder="${cu?"$"+miles(cu):"$ Monto"}"><button class="btn small" data-faporte="${f.id}">Apartar</button><button class="btn small ghost" data-fini="${f.id}">Ya tenía ahorrado</button>
      ${f.tipo==="prov"?`<button class="btn small ghost" data-fpago="${f.id}">✅ Ya lo pagué</button>`:`<button class="btn small ghost" data-fpago="${f.id}">Usé esta plata</button>`}</div>`}</div>`;}
 function pagos(k,m,c,dis){const fs=S.fondos.filter(f=>f.tipo==="prov");
