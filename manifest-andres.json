@@ -1,0 +1,17 @@
+{
+ "name": "Finanzas Andrés",
+ "short_name": "Andrés",
+ "start_url": "andres.html",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#ffffff",
+ "theme_color": "#4a0d1f",
+ "icons": [
+  {
+   "src": "icon-andres.svg",
+   "sizes": "any",
+   "type": "image/svg+xml",
+   "purpose": "any"
+  }
+ ]
+}

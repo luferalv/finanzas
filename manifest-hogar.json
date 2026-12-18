@@ -1,0 +1,17 @@
+{
+ "name": "Nuestro Hogar",
+ "short_name": "Hogar",
+ "start_url": "hogar.html",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#ffffff",
+ "theme_color": "#2b1b5a",
+ "icons": [
+  {
+   "src": "icon-hogar.svg",
+   "sizes": "any",
+   "type": "image/svg+xml",
+   "purpose": "any"
+  }
+ ]
+}

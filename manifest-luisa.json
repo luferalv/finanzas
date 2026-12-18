@@ -1,0 +1,17 @@
+{
+ "name": "Finanzas Luisa",
+ "short_name": "Luisa",
+ "start_url": "luisa.html",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#ffffff",
+ "theme_color": "#0c4a6e",
+ "icons": [
+  {
+   "src": "icon-luisa.svg",
+   "sizes": "any",
+   "type": "image/svg+xml",
+   "purpose": "any"
+  }
+ ]
+}
