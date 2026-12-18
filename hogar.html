@@ -26,6 +26,7 @@ body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;back
 .monthbar{display:flex;align-items:center;gap:8px;margin-top:14px;flex-wrap:wrap}
 .monthbar button{background:rgba(255,255,255,.14);color:#fff;border:0;border-radius:12px;width:38px;height:38px;font-size:18px;cursor:pointer}
 .monthbar .m{font-size:18px;font-weight:700;min-width:150px;text-align:center}
+.mesSel{background:transparent;color:#fff;border:0;font:inherit;font-weight:700;font-size:18px;text-align:center;cursor:pointer;max-width:220px}.mesSel option{color:#1d1736}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;font-size:12px;font-weight:700}
 .chip.open{background:rgba(255,255,255,.18);color:#fff}
 .chip.closed{background:#ffd166;color:#3a2391}
@@ -190,7 +191,7 @@ const VORTEX=[
 
 function render(){
   const k=S.actual,m=M(),c=calc(k),dis=m.cerrado;
-  document.getElementById("mesNombre").textContent=nombreMes(k);
+  {const ks=Object.keys(S.meses).sort(),nx=sigMes(ks[ks.length-1]);document.getElementById("mesNombre").innerHTML=`<select class="mesSel" aria-label="Mes">${ks.map(x=>`<option value="${x}" ${x===k?"selected":""}>${nombreMes(x)}${S.meses[x].cerrado?" 🔒":""}</option>`).join("")}<option value="__new">➕ Planear ${nombreMes(nx)}</option></select>`;}
   const ch=document.getElementById("mesChip"); ch.className="chip "+(dis?"closed":"open"); ch.textContent=dis?"🔒 Cerrado":"● Abierto";
   document.getElementById("tabs").innerHTML=TABS.map(t=>`<button data-tab="${t[0]}" class="${S.tab===t[0]?"on":""}"><span>${t[1]}</span>${t[2]}</button>`).join("");
   const closedBanner=dis?`<div class="banner closed">🔒 ${nombreMes(k)} está cerrado: puedes verlo y exportarlo. <button class="btn small ghost" data-act="reabrir">Reabrir para corregir</button></div>`:"";
@@ -392,7 +393,12 @@ document.getElementById("fileRestore").addEventListener("change",e=>leer(e.targe
   if(!d||!d.meses){alert("Ese archivo no es un respaldo de esta app.");return;}
   if(confirm("Esto reemplaza todos los datos de este navegador por los del respaldo. ¿Seguir?")){S=d;if(!S.mov)S.mov=[];save();render();}}));
 document.getElementById("prevM").addEventListener("click",()=>{const a=antMes(S.actual);if(S.meses[a]){S.actual=a;save();render();}else alert("No hay meses anteriores a "+nombreMes(S.actual)+".");});
-document.getElementById("nextM").addEventListener("click",()=>{const n=sigMes(S.actual);if(S.meses[n]){S.actual=n;save();render();}else alert("El mes siguiente se crea al cerrar "+nombreMes(S.actual)+" (pestaña Meses).");});
+function planear(n){const ks=Object.keys(S.meses).sort(),base=S.meses[ks[ks.length-1]];if(S.meses[n])return true;
+  if(!confirm("¿Empezar a planear "+nombreMes(n)+"? Se copia lo planeado de "+nombreMes(ks[ks.length-1])+". El mes actual sigue abierto: ciérralo cuando termine."))return false;
+  const nm=mesNuevo();nm.ingresos={...base.ingresos};nm.gastos=base.gastos.map(g=>({id:uid(),grupo:g.grupo,nombre:g.nombre,plan:g.plan,Lq1:0,Lq2:0,Aq1:0,Aq2:0}));
+  nm.metas=base.metas.map(x=>({id:uid(),nombre:x.nombre,objetivo:x.objetivo,fecha:x.fecha,acum:x.acum+x.L+x.A,L:0,A:0}));S.meses[n]=nm;return true;}
+document.getElementById("nextM").addEventListener("click",()=>{const n=sigMes(S.actual);if(S.meses[n]||(n===sigMes(Object.keys(S.meses).sort().pop())&&planear(n))){S.actual=n;save();render();}});
+document.getElementById("mesNombre").addEventListener("change",e=>{const v=e.target.value;if(v==="__new"){const ks=Object.keys(S.meses).sort(),n=sigMes(ks[ks.length-1]);if(planear(n))S.actual=n;}else S.actual=v;save();render();window.scrollTo(0,0);});
 document.addEventListener("input",e=>{const i=e.target;if(!i.classList||!i.classList.contains("money")||i.dataset.tasa!==undefined)return;const d=i.value.replace(/\D/g,"");i.value=d?"$"+miles(+d):"";});
 window.APP={kind:"hogar",slug:"hogar",key:KEY,get:()=>S,
   set:d=>{const tab=S&&S.tab,act=S&&S.actual;S=d;if(!S.mov)S.mov=[];if(!S.oxMeses)S.oxMeses=3;if(tab)S.tab=tab;if(act&&S.meses[act])S.actual=act;localStorage.setItem(KEY,JSON.stringify(S));render();},
