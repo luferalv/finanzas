@@ -218,13 +218,13 @@ const mesesEntre=(a,b)=>{const[y1,m1]=a.split("-").map(Number),[y2,m2]=b.split("
 function acumFondo(f,hasta){return S.fondoMov.filter(v=>v.fondoId===f.id&&v.fecha.slice(0,7)<=(hasta||"9999-12")).reduce((s,v)=>s+(v.tipo==="aporte"?v.monto:-v.monto),0);}
 function aportesFondo(f,k){return S.fondoMov.filter(v=>v.fondoId===f.id&&v.tipo==="aporte"&&!v.inicial&&v.fecha.slice(0,7)===k).reduce((s,v)=>s+v.monto,0);}
 function mesesFondo(f,k){if(!f.fecha)return 0;return Math.max(1,mesesEntre(k,f.fecha.slice(0,7)));}
-function cuotaFondo(f,k){if(!f.objetivo||!f.fecha)return 0;if(f.fecha.slice(0,7)<k)return 0;const falta=f.objetivo-acumFondo(f,antMes(k));return falta<=0?0:Math.ceil(falta/mesesFondo(f,k)/1000)*1000;}
+function cuotaFondo(f,k){if(pausa(k)[f.id])return 0;if(!f.objetivo||!f.fecha)return 0;if(f.fecha.slice(0,7)<k)return 0;const falta=f.objetivo-acumFondo(f,antMes(k));return falta<=0?0:Math.ceil(falta/mesesFondo(f,k)/1000)*1000;}
 // Día 15-29 → pago del 15; día 30-31 y 1-14 → pago del 30 (el de 1-14 es del mes siguiente); sin día → mitad y mitad
 const qDe=x=>{const d=+x.dia||0;return !d?0:(d>=15&&d<=29?1:2);};
 // Modo ingreso variable: lista de lo que falta por pagar, en orden, y hasta dónde alcanza lo que tengo hoy
 function porPagarCard(k,m,c){
   const nx=nombreMes(sigMes(k)),esHoy=k===hoyMes(),dHoy=+hoy().slice(8,10);
-  const planDe=x=>x.key==="ahorro"?Math.round(c.ref*S.cfg.ahorroPct/100):x.plan;
+  const planDe=x=>x.key==="ahorro"?ahorroDe(k,c.ref):x.plan;
   const it=[];
   m.cats.forEach(x=>{const f=planDe(x)-(x.r1+x.r2);if(f>0)it.push({n:x.nombre,f,dia:+x.dia||0,pri:x.key==="ahorro"?0:1});});
   if(c.ssOn){const f=c.ss.total-(m.ss.r1+m.ss.r2);if(f>0)it.push({n:"Seguridad social",f,dia:0,pri:1});}
@@ -246,7 +246,7 @@ function porPagarCard(k,m,c){
 }
 function quincenasCard(k,m,c){
   if(S.cfg.ingVar)return porPagarCard(k,m,c);
-  const nx=nombreMes(sigMes(k)),planDe=x=>x.key==="ahorro"?Math.round(c.ref*S.cfg.ahorroPct/100):x.plan;
+  const nx=nombreMes(sigMes(k)),planDe=x=>x.key==="ahorro"?ahorroDe(k,c.ref):x.plan;
   const it=m.cats.filter(x=>planDe(x)>0),ord=d=>+d<15?+d+31:+d;
   let q1=0,q2=0;it.forEach(x=>{const q=qDe(x),v=planDe(x);if(q===1)q1+=v;else if(q===2)q2+=v;else{q1+=v/2;q2+=v/2;}});
   const otros=c.ss.total+c.cuotas+c.provPlan+c.metaPlan;q1+=otros/2;q2+=otros/2;
@@ -262,12 +262,14 @@ function quincenasCard(k,m,c){
 }
 // Cuota de una deuda en un mes: la del mes si se escribió (las tarjetas cambian), si no la habitual; 0 si ya se pagó por fuera
 const cuotaMes=(d,k)=>d.pagado&&d.pagado[k]?0:(d.cuotas&&d.cuotas[k]!=null?d.cuotas[k]:d.cuota);
+const pausa=k=>(S.meses[k]&&S.meses[k].pausa)||{};
+const ahorroDe=(k,ref)=>pausa(k).ahorro?0:Math.round(ref*S.cfg.ahorroPct/100);
 function calc(k){
   const m=S.meses[k],ing=ingMes(k),b3=base3(k),ref=ing||b3;
   const ssOn=m.ssOn!==false;const ss0=segSocial(trabMes(k)||(ing?0:b3),arlNivel(k));const ss=ssOn?ss0:{ibc:0,salud:0,pension:0,arl:0,fsp:0,total:0};
   const cuotas=S.deudas.filter(d=>saldoDeuda(d,k)>0).reduce((s,d)=>s+cuotaMes(d,k),0);
   const t={ahorro:{plan:0,real:0},esencial:{plan:0,real:0},estilo:{plan:0,real:0}};
-  m.cats.forEach(c=>{const plan=c.key==="ahorro"?Math.round(ref*S.cfg.ahorroPct/100):c.plan;t[c.tipo].plan+=plan;t[c.tipo].real+=c.r1+c.r2;});
+  m.cats.forEach(c=>{const plan=c.key==="ahorro"?ahorroDe(k,ref):c.plan;t[c.tipo].plan+=plan;t[c.tipo].real+=c.r1+c.r2;});
   t.esencial.plan+=ss.total+cuotas; const abo=abonosMes(k); t.esencial.real+=m.ss.r1+m.ss.r2+abo;
   const fp=S.fondos.filter(f=>f.tipo==="prov"),fm=S.cfg.metas?S.fondos.filter(f=>f.tipo==="meta"):[];
   const provPlan=fp.reduce((s,f)=>s+cuotaFondo(f,k),0),provReal=fp.reduce((s,f)=>s+aportesFondo(f,k),0);
@@ -377,10 +379,10 @@ function gastos(k,m,c,dis){
        ${fp.map(f=>{const cu=cuotaFondo(f,k),ap=aportesFondo(f,k);return `<div class="row"><span>${esc(f.nombre)} <small>· vence ${esc(f.fecha)}</small></span><span><b class="${ap>=cu?"pos":""}">${fmt(ap)}</b> de ${fmt(cu)}</span></div>`;}).join("")}
        <div class="meta"><span>Apartado este mes: <b>${fmt(c.provReal)}</b>${c.provPlan>c.provReal?" · falta "+fmt(c.provPlan-c.provReal):" ✓"}. Se aparta en la pestaña Pagos del año.</span></div></div>`;}
     if(tipo==="ahorro"&&c.metaPlan){extra+=`<div class="item"><div class="line1"><b style="flex:1">🎯 Metas</b><span class="auto">desde Metas</span><b>${fmt(c.metaPlan)}</b></div><div class="meta"><span>Apartado este mes: <b>${fmt(c.metaReal)}</b>. Se aparta en la pestaña Metas.</span></div></div>`;}
-    const rows=cats.map(x=>{const plan=x.key==="ahorro"?Math.round(c.ref*S.cfg.ahorroPct/100):x.plan,r=x.r1+x.r2;
+    const rows=cats.map(x=>{const plan=x.key==="ahorro"?ahorroDe(k,c.ref):x.plan,r=x.r1+x.r2;
       return `<div class="item"><div class="line1"><input class="txt" data-cat="${x.id}" value="${esc(x.nombre)}" ${dis||x.key?"disabled":""}>
        <input class="txt" type="number" inputmode="numeric" min="1" max="31" placeholder="Día" data-cdia="${x.id}" value="${x.dia||""}" style="width:56px;text-align:center" ${dis?"disabled":""} aria-label="Día de pago" title="Día del mes en que se paga">
-       ${x.key==="ahorro"?`<span class="auto">${S.cfg.ahorroPct}% automático</span><b>${fmt(plan)}</b>`:`<span style="font-size:12px;color:var(--muted)">Planeado</span>${mi("c:"+x.id+":plan",x.plan,dis)}`}
+       ${x.key==="ahorro"?`<span class="auto">${pausa(k).ahorro?"⏸️ en pausa este mes":S.cfg.ahorroPct+"% automático"}</span><b>${fmt(plan)}</b>${dis?"":`<button class="btn small ghost" data-pausa="ahorro">${pausa(k).ahorro?"Volver a ahorrar":"Este mes no ahorro"}</button>`}`:`<span style="font-size:12px;color:var(--muted)">Planeado</span>${mi("c:"+x.id+":plan",x.plan,dis)}`}
        ${dis||x.key?"":`<button class="btn x" data-delcat="${x.id}">✕</button>`}</div>
        <div class="split"><label>1ª quincena${mi("c:"+x.id+":r1",x.r1,dis)}</label><label>2ª quincena${mi("c:"+x.id+":r2",x.r2,dis)}</label></div>
        ${plan?`<div class="meta"><span class="${cl(plan-r)}">${r>plan?"Te pasaste "+fmt(r-plan):"Disponible "+fmt(plan-r)}</span>${x.key==="casa"?"<span>Lo que te toca lo dice la App Hogar</span>":""}${qDe(x)?`<span>Sale del pago del ${qDe(x)===1?"15":"30"}</span>`:""}</div>`:""}</div>`;}).join("");
@@ -568,6 +570,7 @@ function pro(k,m,c,dis){
 
 function fondoCard(f,k,dis){const ac=acumFondo(f,"9999-12"),cu=cuotaFondo(f,k),ap=aportesFondo(f,k),p=f.objetivo?ac/f.objetivo:0,vencido=f.fecha&&f.fecha.slice(0,7)<k;
   const mr=f.fecha?mesesEntre(k,f.fecha.slice(0,7)):0;
+  const pz=!!pausa(k)[f.id];
   return `<div class="fondo"><div class="t1"><input class="txt" data-fnom="${f.id}" value="${esc(f.nombre)}" style="font-weight:700;max-width:260px">${dis?"":`<button class="btn x" data-delfondo="${f.id}">✕</button>`}</div>
    <div class="row"><span>${f.tipo==="prov"?"Valor a pagar":"Meta"}</span>${mi("f:"+f.id+":objetivo",f.objetivo,dis)}</div>
    <div class="row"><span>${f.tipo==="prov"?"Vence":"Para cuándo"}</span><input class="txt" type="date" data-ffecha="${f.id}" value="${esc(f.fecha||"")}" style="width:auto" ${dis?"disabled":""}></div>
@@ -575,6 +578,8 @@ function fondoCard(f,k,dis){const ac=acumFondo(f,"9999-12"),cu=cuotaFondo(f,k),a
    <div class="row"><span>Llevo ahorrado</span><b>${fmt(ac)} ${f.objetivo?"de "+fmt(f.objetivo):""}</b></div>
    ${!f.objetivo||!f.fecha?`<p class="help" style="margin:4px 0">Pon el valor y la fecha y te calculo la cuota mensual.</p>`:vencido?`<p class="help" style="margin:4px 0">⚠️ La fecha ya pasó. ${f.tipo==="prov"?"Si ya lo pagaste, toca \"Ya lo pagué\".":"Cambia la fecha si aún no la cumples."}</p>`:
      `<div class="row"><span>Cuota de ${nombreMes(k)} <small>(${mr<=0?"vence este mes":"faltan "+mr+(mr===1?" mes":" meses")})</small></span><b style="font-size:17px">${fmt(cu)}</b></div>${cu?`<div class="row"><span>Por quincena (15 y 30)</span><b>${fmt(Math.ceil(cu/2000)*1000)}</b></div>`:""}<div class="row"><span>Aparté este mes</span><b class="${ap>=cu&&cu?"pos":""}">${fmt(ap)}</b></div>`}
+   ${pz?`<p class="help" style="margin:4px 0">⏸️ Este mes no apartas para esto. Lo que falta se reparte entre los meses que quedan, así que las próximas cuotas suben un poco.${mr<=0?" ⚠️ Ojo: vence este mes.":""}</p>`:""}
+   ${dis||vencido||!f.objetivo||!f.fecha?"":`<button class="btn small ghost" data-pausa="${f.id}" style="margin:4px 0">${pz?"▶️ Volver a apartar este mes":"⏸️ Este mes no aparto"}</button>`}
    ${dis?"":`<div class="form"><input class="money" id="fa_${f.id}" inputmode="numeric" placeholder="${cu?"$"+miles(cu):"$ Monto"}"><button class="btn small" data-faporte="${f.id}">Apartar</button><button class="btn small ghost" data-fini="${f.id}">Ya tenía ahorrado</button>
      ${f.tipo==="prov"?`<button class="btn small ghost" data-fpago="${f.id}">✅ Ya lo pagué</button>`:`<button class="btn small ghost" data-fpago="${f.id}">Usé esta plata</button>`}</div>`}</div>`;}
 function pagos(k,m,c,dis){const fs=S.fondos.filter(f=>f.tipo==="prov");
@@ -667,6 +672,7 @@ function bind(){
   Q("[data-dpag]",e=>{const d=S.deudas.find(x=>x.id===e.dataset.dpag);d.pagado=d.pagado||{};if(d.pagado[S.actual])delete d.pagado[S.actual];else d.pagado[S.actual]=true;save();render();});
   Q("[data-dreset]",e=>{const d=S.deudas.find(x=>x.id===e.dataset.dreset);if(d.cuotas)delete d.cuotas[S.actual];save();render();});
   Q("[data-ctares]",e=>{const x=S.cuentas.find(y=>y.id===e.dataset.ctares);x.res=!x.res;save();render();});
+  Q("[data-pausa]",e=>{const m=M();m.pausa=m.pausa||{};const id=e.dataset.pausa;if(m.pausa[id])delete m.pausa[id];else m.pausa[id]=true;save();render();});
   Q("[data-addcat]",e=>{const n=prompt("Nombre del gasto:");if(n){M().cats.push({id:uid(),tipo:e.dataset.addcat,nombre:n,plan:0,r1:0,r2:0,key:""});up();}});
   Q("[data-deling]",e=>{if(confirm("¿Borrar este pago?")){const m=M();m.ingresos=m.ingresos.filter(x=>x.id!==e.dataset.deling);up();}});
   Q("[data-deldeu]",e=>{if(confirm("¿Quitar esta deuda y sus abonos?")){S.deudas=S.deudas.filter(x=>x.id!==e.dataset.deldeu);S.abonos=S.abonos.filter(a=>a.deudaId!==e.dataset.deldeu);up();}});
@@ -783,12 +789,12 @@ function dl(n,t,ty){const b=new Blob([t],{type:ty+";charset=utf-8"}),a=document.
 function csv(k){const m=S.meses[k],c=calc(k),q=v=>`"${String(v).replace(/"/g,'""')}"`;
   const r=[["Mes","Tipo","Concepto","Planeado","1ª quincena","2ª quincena","Total"]];
   m.ingresos.forEach(i=>r.push([k,"Ingreso",i.concepto+(i.quien?" (consignó "+i.quien+")":""),"",quincena(i.fecha)===1?i.monto:0,quincena(i.fecha)===2?i.monto:0,i.monto]));
-  m.cats.forEach(x=>r.push([k,TIPOS[x.tipo][0].replace(/^\S+ /,""),x.nombre,x.key==="ahorro"?Math.round(c.ref*S.cfg.ahorroPct/100):x.plan,x.r1,x.r2,x.r1+x.r2]));
+  m.cats.forEach(x=>r.push([k,TIPOS[x.tipo][0].replace(/^\S+ /,""),x.nombre,x.key==="ahorro"?ahorroDe(k,c.ref):x.plan,x.r1,x.r2,x.r1+x.r2]));
   r.push([k,"Esenciales","Seguridad social",Math.round(c.ss.total),m.ss.r1,m.ss.r2,m.ss.r1+m.ss.r2]);
   r.push([k,"Esenciales","Abonos a deudas",c.cuotas,abonosMes(k,1),abonosMes(k,2),c.abo]);
   return "\ufeff"+r.map(x=>x.map(q).join(";")).join("\r\n");}
 function reporte(k){const m=S.meses[k],c=calc(k);
-  const rows=tipo=>m.cats.filter(x=>x.tipo===tipo).map(x=>`<tr><td>${esc(x.nombre)}</td><td>${fmt(x.key==="ahorro"?c.ref*S.cfg.ahorroPct/100:x.plan)}</td><td>${fmt(x.r1+x.r2)}</td></tr>`).join("");
+  const rows=tipo=>m.cats.filter(x=>x.tipo===tipo).map(x=>`<tr><td>${esc(x.nombre)}</td><td>${fmt(x.key==="ahorro"?ahorroDe(k,c.ref):x.plan)}</td><td>${fmt(x.r1+x.r2)}</td></tr>`).join("");
   const deu=S.deudas.map(d=>`<tr><td>${esc(d.nombre)}</td><td>${d.tasa||0}%</td><td>${fmt(Math.max(0,saldoDeuda(d,k)))}</td></tr>`).join("");
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(NOMBRE)} ${nombreMes(k)}</title><style>body{font-family:"Segoe UI",Arial,sans-serif;max-width:860px;margin:0 auto;padding:20px;color:#1d1736;background:#f4f1fb}h1{color:#5b3df5;margin-bottom:0}.c{background:#fff;border-radius:16px;padding:14px;margin:14px 0;box-shadow:0 4px 16px rgba(43,27,90,.08)}table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:7px;border-bottom:1px solid #ece8f7;text-align:right}td:first-child,th:first-child{text-align:left}th{color:#7a7396;font-size:12px}</style></head><body>
 <h1>${esc(NOMBRE)} · ${nombreMes(k)}</h1><p>Generado el ${new Date().toLocaleDateString("es-CO")}${m.cerrado?" · mes cerrado":""}</p>
