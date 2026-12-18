@@ -232,13 +232,13 @@ function porPagarCard(k,m,c){
   S.fondos.filter(f=>f.tipo==="prov"||(f.tipo==="meta"&&S.cfg.metas)).forEach(fo=>{const f=cuotaFondo(fo,k)-aportesFondo(fo,k);if(f>0)it.push({n:(fo.tipo==="prov"?"📆 ":"🎯 ")+fo.nombre,f,dia:0,pri:fo.tipo==="prov"?1:2});});
   const ord=x=>x.pri===0?-1:x.dia?(esHoy&&x.dia<dHoy?0:x.dia):99;
   it.sort((a,b)=>ord(a)-ord(b)||a.pri-b.pri);
-  const disp=S.cuentas.filter(x=>!x.res).reduce((s,x)=>s+x.saldo,0),tot=it.reduce((s,x)=>s+x.f,0);
+  const disp=Math.max(0,S.cuentas.filter(x=>!x.res).reduce((s,x)=>s+x.saldo,0)-plataNegocios()),tot=it.reduce((s,x)=>s+x.f,0);
   let acc=disp;const rows=it.map(x=>{const ok=acc>=x.f,parcial=!ok&&acc>0?acc:0;acc-=x.f;
     const cuando=x.pri===0?"apenas te entre plata":x.dia?(esHoy&&x.dia<dHoy?"⚠️ ya pasó el día "+x.dia:"día "+x.dia):"este mes";
     return `<div class="row"><span>${ok?"✅":parcial?"🟡":"⭕"} ${esc(x.n)} <small>· ${cuando}</small></span><span><b>${fmt(x.f)}</b>${!ok?`<br><small class="neg">${parcial?"alcanza "+fmt(parcial):"no alcanza"}</small>`:""}</span></div>`;}).join("");
   return `<div class="card"><h2>🗓️ Lo que falta por pagar en ${nombreMes(k)}</h2>
     <p class="help">Como tu ingreso es variable, cada vez que te entra plata aparta en este orden: primero tu ahorro (págate primero), luego lo que vence más pronto. Lo que no tiene día va al final. Pon el día de pago de cada gasto en la pestaña Gastos.</p>
-    <div class="grid2"><div class="stat"><div class="lbl">Tengo hoy para pagar</div><div class="val">${fmt(disp)}</div><div class="help" style="margin:4px 0 0">Cuentas de Inicio sin 🔒</div></div>
+    <div class="grid2"><div class="stat"><div class="lbl">Tengo hoy para pagar</div><div class="val">${fmt(disp)}</div><div class="help" style="margin:4px 0 0">Cuentas de Inicio sin 🔒${plataNegocios()?", menos la plata de tus negocios":""}</div></div>
     <div class="stat"><div class="lbl">${disp>=tot?"Me sobra":"Me falta conseguir"}</div><div class="val ${disp>=tot?"pos":"neg"}">${fmt(Math.abs(disp-tot))}</div><div class="help" style="margin:4px 0 0">Falta pagar ${fmt(tot)}</div></div></div>
     ${rows||`<p class="help">¡Todo lo del mes está cubierto! 🎉</p>`}
     <p class="help" style="margin:8px 0 0">El presupuesto se mide contra el promedio de tus últimos 3 meses (${c.b3?fmt(c.b3):"aún no hay"}) mientras no registres ingresos. Lo que no alcance este mes, cúbrelo con el siguiente ingreso antes de gastar en gustos.</p>
@@ -352,6 +352,7 @@ function inicio(k,m,c){
   <div class="card"><h2>🏦 Lo que tengo hoy</h2><p class="help">Anota cuánto hay en cada cuenta, aunque no hayas registrado cómo llegó. ${S.cfg.pro?"En ⭐ Super Pro puedes poner para qué es cada una.":""}</p>
    ${S.cuentas.map(x=>`<div class="row"><span>${x.efectivo?"💵":"🏦"} ${esc(x.nombre)}${x.para?` <small style="color:var(--muted)">· ${esc(x.para)}</small>`:""}</span>${mi("cta:"+x.id,x.saldo,false)}${S.cfg.ingVar?`<button class="btn x" data-ctares="${x.id}" title="${x.res?"Esta plata no es para pagar el mes":"Toca si esta plata no es para pagar el mes"}">${x.res?"🔒":"🔓"}</button>`:""}</div>`).join("")}${S.cfg.ingVar?`<p class="help" style="margin:4px 0">🔒 = plata que no es para pagar el mes (imprevistos, de la casa, de un negocio). No se cuenta en "Tengo hoy para pagar".</p>`:""}
    <div class="row"><span><b>Total</b></span><b>${fmt(S.cuentas.reduce((s,x)=>s+x.saldo,0))}</b></div>
+   ${plataNegocios()?`<div class="row"><span>− Es de mis negocios <small style="color:var(--muted)">(🏪 Negocios)</small></span><b class="neg">${fmt(plataNegocios())}</b></div><div class="row"><span><b>Mío de verdad</b></span><b>${fmt(S.cuentas.reduce((s,x)=>s+x.saldo,0)-plataNegocios())}</b></div>`:""}
    <button class="btn small ghost" data-act="addCta">+ Cuenta</button></div>
   <div class="card"><h2>¿Cómo voy con el 20 / 50 / 30?</h2><p class="help">Se mide contra lo que te entró este mes${c.ing?"":" (o el promedio de 3 meses mientras no registres ingresos)"}.</p>
    ${c.ref?luz("🌱 Págate primero",c.t.ahorro.real,c.t.ahorro.plan,c.ref,.2,true)+luz("🧱 Esenciales",c.t.esencial.real,c.t.esencial.plan,c.ref,.5)+luz("✨ Estilo de vida",c.t.estilo.real,c.t.estilo.plan,c.ref,.3):`<p class="help">Registra tu primer ingreso en la pestaña Ingresos para ver el semáforo.</p>`}</div>
@@ -632,15 +633,16 @@ function ajustes(k,m,c,dis){const cfg=S.cfg;
 function nuevoEmpr(sel){const n=(prompt("Nombre del emprendimiento:")||"").trim();if(!n){if(sel)sel.value=(S.empr[0]||{}).id||"";return;}
   const e={id:uid(),nombre:n,conjunto:confirm("¿Es en conjunto con otra persona?\n\nAceptar = sí, es en conjunto\nCancelar = es solo mío")};S.empr.push(e);save();
   if(sel){const o=document.createElement("option");o.value=e.id;o.textContent="🏪 "+n+(e.conjunto?" (en conjunto)":"");sel.insertBefore(o,sel.lastElementChild);sel.value=e.id;}else render();}
-function emprEntradas(e,hasta){let t=0;Object.keys(S.meses).forEach(x=>{if(x<=(hasta||"9999-12"))S.meses[x].ingresos.forEach(i=>{if(i.clase==="empr"&&i.emprId===e.id)t+=i.monto;});});return t;}
+function emprEntradas(e,hasta){let t=e.ini||0;Object.keys(S.meses).forEach(x=>{if(x<=(hasta||"9999-12"))S.meses[x].ingresos.forEach(i=>{if(i.clase==="empr"&&i.emprId===e.id)t+=i.monto;});});return t;}
+const plataNegocios=()=>S.empr.reduce((s,e)=>s+Math.max(0,emprEntradas(e)-emprSalidas(e)),0);
 function emprSalidas(e,hasta){return S.emprMov.filter(v=>v.emprId===e.id&&v.fecha.slice(0,7)<=(hasta||"9999-12")).reduce((s,v)=>s+v.monto,0);}
 const EMT={gasto:"🧾 Gasto del emprendimiento",socio:"🤝 Le pasé su parte a mi socio(a)",mepague:"💼 Me pagué a mí (sí es mío)",saque:"🏦 La pasé a la cuenta del emprendimiento"};
 function emprendimientos(k,m,c,dis){
   const movs=[...S.emprMov.filter(v=>v.fecha.slice(0,7)===k).map(v=>({...v,sal:true})),...m.ingresos.filter(i=>i.clase==="empr").map(i=>({id:i.id,emprId:i.emprId,tipo:"entra",monto:i.monto,fecha:i.fecha,nota:i.concepto}))].sort((a,b)=>b.fecha.localeCompare(a.fecha));
   return `<div class="card"><h2>🏪 Emprendimientos</h2><p class="help">Plata que entra a tus cuentas pero <b>no es tuya</b>: es de tus emprendimientos. No cuenta como tu ingreso ni en el 20/50/30, pero sí suma en las consignaciones de la DIAN. Lo único que es tuyo es lo que te pagas a ti.</p>
-   ${S.empr.length?S.empr.map(e=>{const sal=emprEntradas(e)-emprSalidas(e);return `<div class="row"><span>🏪 <b>${esc(e.nombre)}</b>${e.conjunto?` <small style="color:var(--muted)">· en conjunto</small>`:""}<br><small style="color:var(--muted)">Entró ${fmt(emprEntradas(e))} · salió ${fmt(emprSalidas(e))}</small></span><span style="text-align:right"><b class="${sal<0?"neg":""}">${fmt(sal)}</b><br><small style="color:var(--muted)">tengo guardado</small></span></div>`;}).join(""):`<p class="help">Aún no tienes emprendimientos. Crea el primero.</p>`}
+   ${S.empr.length?S.empr.map(e=>{const sal=emprEntradas(e)-emprSalidas(e);return `<div class="row"><span>🏪 <b>${esc(e.nombre)}</b>${e.conjunto?` <small style="color:var(--muted)">· en conjunto</small>`:""}<br><small style="color:var(--muted)">Entró ${fmt(emprEntradas(e)-(e.ini||0))} · salió ${fmt(emprSalidas(e))}</small><br><small style="color:var(--muted)">Ya tenía al empezar</small> <input class="money" inputmode="numeric" data-emini="${e.id}" value="$${miles(e.ini||0)}" style="max-width:130px;padding:3px 6px;font-size:13px" ${dis?"disabled":""}></span><span style="text-align:right"><b class="${sal<0?"neg":""}">${fmt(sal)}</b><br><small style="color:var(--muted)">tengo guardado</small></span></div>`;}).join(""):`<p class="help">Aún no tienes emprendimientos. Crea el primero.</p>`}
    ${dis?"":`<button class="btn small ghost" data-act="addEmpr">+ Emprendimiento</button>`}</div>
-  <div class="light y"><span class="dot">💡</span><div><b>Recuerda:</b> lo ideal es que cada emprendimiento tenga su propia cuenta. Mientras tanto, aquí ves cuánto de lo que hay en tus cuentas es del negocio y no tuyo.</div></div>
+  <div class="light y"><span class="dot">💡</span><div><b>Recuerda:</b> lo ideal es que cada emprendimiento tenga su propia cuenta. Mientras tanto (si los tienes como bolsillos en tu cuenta), aquí ves cuánto de lo que hay en tus cuentas es del negocio y no tuyo. Esa plata se resta sola en "Lo que tengo hoy" para que no cuentes con ella. Si un negocio ya tenía plata guardada, escríbela en "Ya tenía al empezar".</div></div>
   ${dis||!S.empr.length?"":`<div class="card"><h3>Anotar movimiento</h3><div class="form">
     <select class="txt" id="emEmpr">${S.empr.map(e=>`<option value="${e.id}">🏪 ${esc(e.nombre)}</option>`).join("")}<option value="__new">➕ Nuevo emprendimiento…</option></select>
     <select class="txt" id="emTipo"><option value="entra">⬇️ Entró plata del emprendimiento</option>${Object.entries(EMT).map(([k2,v])=>`<option value="${k2}">${v}</option>`).join("")}</select>
@@ -699,6 +701,7 @@ function bind(){
   Q("input[data-trval]",e=>{const m=M();m.ssBase=m.ssBase||{};const kk=e.dataset.trkey||"vals";m.ssBase[kk]=m.ssBase[kk]||{};m.ssBase[kk][e.dataset.trval]=parse(e.value);save();render();},"change");
   Q("input[data-trnom]",e=>{const t=trabajos().find(x=>x.id===e.dataset.trnom);t.nombre=e.value.trim()||t.nombre;save();render();},"change");
   Q("[data-trdel]",e=>{const t=trabajos().find(x=>x.id===e.dataset.trdel);if(!confirm("¿Quitar \""+t.nombre+"\" de la lista de trabajos?"))return;S.cfg.trabajos=trabajos().filter(x=>x!==t);save();render();});
+  Q("input[data-emini]",e=>{const x=S.empr.find(y=>y.id===e.dataset.emini);x.ini=parse(e.value);save();render();},"change");
   Q("[data-addcat]",e=>{const n=prompt("Nombre del gasto:");if(n){M().cats.push({id:uid(),tipo:e.dataset.addcat,nombre:n,plan:0,r1:0,r2:0,key:""});up();}});
   Q("[data-deling]",e=>{if(confirm("¿Borrar este pago?")){const m=M();m.ingresos=m.ingresos.filter(x=>x.id!==e.dataset.deling);up();}});
   Q("[data-deldeu]",e=>{if(confirm("¿Quitar esta deuda y sus abonos?")){S.deudas=S.deudas.filter(x=>x.id!==e.dataset.deldeu);S.abonos=S.abonos.filter(a=>a.deudaId!==e.dataset.deldeu);up();}});
