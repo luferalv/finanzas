@@ -200,8 +200,12 @@ const ingRealMes=k=>(S.meses[k]?S.meses[k].ingresos.filter(i=>cuentaReal(i)&&(S.
 const regalosMes=k=>(S.meses[k]?S.meses[k].ingresos.filter(i=>i.clase==="regalo").reduce((s,i)=>s+i.monto,0):0);
 function pendiente(p,hasta){return p.monto-S.cobros.filter(c=>c.prestamoId===p.id&&c.fecha.slice(0,7)<=(hasta||"9999-12")).reduce((s,c)=>s+c.monto,0);}
 function base3(k){const ks=[];let x=k;for(let i=0;i<3;i++){x=antMes(x);if(S.meses[x]&&ingMes(x)>0)ks.push(x);}return ks.length?ks.reduce((s,y)=>s+ingMes(y),0)/ks.length:0;}
-function segSocial(ing){const c=S.cfg;if(ing<=0)return{ibc:0,salud:0,pension:0,arl:0,fsp:0,total:0};
-  const ibc=Math.min(25*c.smmlv,Math.max(c.smmlv,ing*0.4));const salud=ibc*0.125,pension=ibc*0.16,arl=c.arl?ibc*0.00522:0,fsp=ibc>=4*c.smmlv?ibc*0.01:0;
+const ARL_T={1:0.522,2:1.044,3:2.436,4:4.35,5:6.96},ROM=["","I","II","III","IV","V"];
+const arlNivel=k=>{const m=S.meses[k];return +(m&&m.arl)||+S.cfg.arlNivel||1;};
+const arlSel=(k,dis)=>`<select class="txt" data-arl="1" style="width:auto;padding:4px 6px;font-size:13px" ${dis?"disabled":""} aria-label="Nivel de riesgo ARL">${[1,2,3,4,5].map(n=>`<option value="${n}" ${arlNivel(k)===n?"selected":""}>Riesgo ${ROM[n]} · ${String(ARL_T[n]).replace(".",",")}%</option>`).join("")}</select>`;
+const arlAyuda=`<p class="help" style="margin:4px 0 0">El riesgo depende de la actividad del contrato: I oficina, II algunas labores manuales, III a V trabajo más riesgoso (alturas, conducción, construcción). En riesgo IV y V, la ARL la paga quien te contrata.</p>`;
+function segSocial(ing,niv){const c=S.cfg;niv=niv||1;if(ing<=0)return{ibc:0,salud:0,pension:0,arl:0,fsp:0,total:0};
+  const ibc=Math.min(25*c.smmlv,Math.max(c.smmlv,ing*0.4));const salud=ibc*0.125,pension=ibc*0.16,arl=c.arl&&niv<4?ibc*ARL_T[niv]/100:0,fsp=ibc>=4*c.smmlv?ibc*0.01:0;
   return{ibc,salud,pension,arl,fsp,total:salud+pension+arl+fsp};}
 function saldoDeuda(d,hasta){const h=hasta||"9999-12";return d.saldoIni+S.cargos.filter(c=>c.deudaId===d.id&&c.fecha.slice(0,7)<=h).reduce((s,c)=>s+c.monto,0)-S.abonos.filter(a=>a.deudaId===d.id&&a.fecha.slice(0,7)<=h).reduce((s,a)=>s+a.monto,0);}
 // Lo que se abona para cubrir compras ya anotadas como gasto no se cuenta otra vez.
@@ -235,7 +239,7 @@ function quincenasCard(k,m,c){
 const cuotaMes=(d,k)=>d.pagado&&d.pagado[k]?0:(d.cuotas&&d.cuotas[k]!=null?d.cuotas[k]:d.cuota);
 function calc(k){
   const m=S.meses[k],ing=ingMes(k),b3=base3(k),ref=ing||b3;
-  const ssOn=m.ssOn!==false;const ss0=segSocial(trabMes(k)||(ing?0:b3));const ss=ssOn?ss0:{ibc:0,salud:0,pension:0,arl:0,fsp:0,total:0};
+  const ssOn=m.ssOn!==false;const ss0=segSocial(trabMes(k)||(ing?0:b3),arlNivel(k));const ss=ssOn?ss0:{ibc:0,salud:0,pension:0,arl:0,fsp:0,total:0};
   const cuotas=S.deudas.filter(d=>saldoDeuda(d,k)>0).reduce((s,d)=>s+cuotaMes(d,k),0);
   const t={ahorro:{plan:0,real:0},esencial:{plan:0,real:0},estilo:{plan:0,real:0}};
   m.cats.forEach(c=>{const plan=c.key==="ahorro"?Math.round(ref*S.cfg.ahorroPct/100):c.plan;t[c.tipo].plan+=plan;t[c.tipo].real+=c.r1+c.r2;});
@@ -338,7 +342,8 @@ function gastos(k,m,c,dis){
       extra+=`<div class="item"><div class="line1"><b style="flex:1">Seguridad social</b>${c.ssOn?`<span class="auto">automático</span><b>${fmt(c.ss.total)}</b>`:`<span class="auto">me la pagan</span><b>$0</b>`}</div>
        <div class="switch ${c.ssOn?"on":""}" data-act="ssToggle" style="margin-top:8px;padding:8px 12px"><small>${c.ssOn?"Este mes la pago yo":"Este mes me la paga quien me contrata"}</small><div class="tg"></div></div>
        ${c.ssOn?`<div class="split"><label>Pagado 1ª quincena${mi("ss:r1",m.ss.r1,dis)}</label><label>Pagado 2ª quincena${mi("ss:r2",m.ss.r2,dis)}</label></div>
-       <div class="meta"><span>IBC ${fmt(c.ss.ibc)} (40% del ingreso, mínimo 1 salario mínimo)</span></div>`:""}</div>
+       <div class="row" style="margin-top:6px"><span>ARL este mes</span>${arlSel(k,dis)}</div>
+       <div class="meta"><span>IBC ${fmt(c.ss.ibc)} (40% del ingreso, mínimo 1 salario mínimo)</span><span>ARL ${fmt(c.ss.arl)}${arlNivel(k)>=4?" (la paga quien te contrata)":""}</span></div>`:""}</div>
        <div class="item"><div class="line1"><b style="flex:1">Cuotas de deudas</b><span class="auto">desde Deudas</span><b>${fmt(c.cuotas)}</b></div><div class="meta"><span>Abonado este mes: <b>${fmt(c.abo)}</b>. Se registra en la pestaña Deudas.</span></div></div>`;
       const fp=S.fondos.filter(f=>f.tipo==="prov"&&cuotaFondo(f,k)>0);
       if(fp.length||c.provPlan)extra+=`<div class="item"><div class="line1"><b style="flex:1">📆 Pagos del año</b><span class="auto">desde Pagos del año</span><b>${fmt(c.provPlan)}</b></div>
@@ -505,7 +510,7 @@ function pro(k,m,c,dis){
    <p class="help">Como independiente pagas sobre el 40% de lo que te entra (IBC), con mínimo 1 salario mínimo y máximo 25.</p>
    <div class="row"><span>Ingreso del mes</span><b>${fmt(c.ing||c.b3)}</b></div><div class="row"><span>IBC (40%)</span><b>${fmt(ss.ibc)}</b></div>
    <div class="row"><span>Salud (12,5%)</span><b>${fmt(ss.salud)}</b></div><div class="row"><span>Pensión (16%)</span><b>${fmt(ss.pension)}</b></div>
-   <div class="row"><span>ARL riesgo I (0,522%) <label style="font-size:12px"><input type="checkbox" data-cfgck="arl" ${cfg.arl?"checked":""}> la pago</label></span><b>${fmt(ss.arl)}</b></div>
+   <div class="row"><span>ARL ${arlSel(k,m.cerrado)} <label style="font-size:12px"><input type="checkbox" data-cfgck="arl" ${cfg.arl?"checked":""}> la pago</label></span><b>${fmt(ss.arl)}</b></div>${arlAyuda}
    ${ss.fsp?`<div class="row"><span>Fondo de solidaridad (1%)</span><b>${fmt(ss.fsp)}</b></div>`:""}
    <div class="row"><span><b>Total a pagar</b></span><b style="font-size:18px">${fmt(ss.total)}</b></div>
    ${ret?`<div class="row"><span>Retenciones que te hicieron este mes</span><b>${fmt(ret)}</b></div>`:""}</div>
@@ -627,6 +632,7 @@ function bind(){
   Q("input[data-bien]",e=>{S.bienes.find(x=>x.id===e.dataset.bien).nombre=e.value;save();},"change");
   Q("select[data-anio]",e=>{S.anioVer=e.value;up();},"change");
   Q("select[data-cfg]",e=>{S.cfg[e.dataset.cfg]=+e.value;up();},"change");
+  Q("select[data-arl]",e=>{const n=+e.value;M().arl=n;S.cfg.arlNivel=n;save();render();},"change");
   Q("input[data-cfgck]",e=>{S.cfg[e.dataset.cfgck]=e.checked;up();},"change");
   Q("[data-delcat]",e=>{if(confirm("¿Quitar este gasto del presupuesto?")){const m=M();m.cats=m.cats.filter(x=>x.id!==e.dataset.delcat);up();}});
   Q("[data-cdia]",e=>{const x=M().cats.find(y=>y.id===e.dataset.cdia),d=Math.round(+e.value)||0;x.dia=d>=1&&d<=31?d:0;save();render();},"change");
