@@ -196,7 +196,7 @@ const cuenta=i=>cuentaReal(i)||!!i.presu;
 const CLASES={trabajo:["💼","Pago por mi trabajo"],otro:["📈","Otro ingreso"],regalo:["🎁","Regalo"],prestamo:["🏦","Préstamo que me hicieron"],traslado:["🔁","Traslado entre mis cuentas"],reembolso:["↩️","Me devolvieron plata"],empr:["🏪","Plata de un emprendimiento"]};
 const trabMes=k=>(S.meses[k]?S.meses[k].ingresos.filter(esTrabajo).reduce((s,i)=>s+i.monto,0):0);
 const ingMes=k=>(S.meses[k]?S.meses[k].ingresos.filter(cuenta).reduce((s,i)=>s+i.monto,0):0);
-const ingRealMes=k=>(S.meses[k]?S.meses[k].ingresos.filter(cuentaReal).reduce((s,i)=>s+i.monto,0):0);
+const ingRealMes=k=>(S.meses[k]?S.meses[k].ingresos.filter(i=>cuentaReal(i)&&(S.cfg.efecDian||!esEfectivo(i))).reduce((s,i)=>s+i.monto,0):0);
 const regalosMes=k=>(S.meses[k]?S.meses[k].ingresos.filter(i=>i.clase==="regalo").reduce((s,i)=>s+i.monto,0):0);
 function pendiente(p,hasta){return p.monto-S.cobros.filter(c=>c.prestamoId===p.id&&c.fecha.slice(0,7)<=(hasta||"9999-12")).reduce((s,c)=>s+c.monto,0);}
 function base3(k){const ks=[];let x=k;for(let i=0;i<3;i++){x=antMes(x);if(S.meses[x]&&ingMes(x)>0)ks.push(x);}return ks.length?ks.reduce((s,y)=>s+ingMes(y),0)/ks.length:0;}
@@ -459,13 +459,13 @@ function dianY(y){const b={uvt:S.cfg.uvt,ing:1400,pat:4500,tc:1400,comp:1400,con
 function pro(k,m,c,dis){
   const y=k.slice(0,4),cfg=S.cfg,DY=dianY(y),U=DY.uvt;
   const mesesY=Object.keys(S.meses).filter(x=>x.slice(0,4)===y&&x<=k).length||1,proy=v=>Math.round(v/Math.max(1,+k.slice(5,7))*12);
-  const emprY=Object.keys(S.meses).filter(x=>x.slice(0,4)===y).reduce((s,x)=>s+S.meses[x].ingresos.filter(i=>i.clase==="empr").reduce((a,i)=>{const e=S.empr.find(z=>z.id===i.emprId);return a+(e&&e.conjunto?i.monto/2:i.monto);},0),0);
+  const emprY=Object.keys(S.meses).filter(x=>x.slice(0,4)===y).reduce((s,x)=>s+S.meses[x].ingresos.filter(i=>i.clase==="empr"&&(cfg.efecDian||!esEfectivo(i))).reduce((a,i)=>{const e=S.empr.find(z=>z.id===i.emprId);return a+(e&&e.conjunto?i.monto/2:i.monto);},0),0);
   const ingY=Object.keys(S.meses).filter(x=>x.slice(0,4)===y).reduce((s,x)=>s+ingRealMes(x)+regalosMes(x),0)+(cfg.emprDian!==false?emprY:0);
   const gastY=Object.keys(S.meses).filter(x=>x.slice(0,4)===y).reduce((s,x)=>s+calc(x).real,0);
   const dY=t=>S.dian.filter(v=>v.tipo===t&&v.fecha.slice(0,4)===y).reduce((s,v)=>s+v.monto,0);
   const tc=dY("tarjeta"),dep=dY("consignacion"),compras=gastY+S.dian.filter(v=>v.tipo==="tarjeta"&&!v.cargoId&&v.fecha.slice(0,4)===y).reduce((s,v)=>s+v.monto,0);
   const consig=Object.keys(S.meses).filter(x=>x.slice(0,4)===y).reduce((s,x)=>s+S.meses[x].ingresos.filter(i=>i.clase!=="traslado"&&!esEfectivo(i)).reduce((a,i)=>a+i.monto,0),0)+dep+S.cobros.filter(c=>c.fecha.slice(0,4)===y).reduce((s,c)=>s+c.monto,0);
-  const patr=S.cuentas.reduce((s,x)=>s+x.saldo,0)+S.bienes.reduce((s,x)=>s+x.valor,0)+S.prestamos.reduce((s,p)=>s+Math.max(0,pendiente(p)),0);
+  const patr=S.cuentas.filter(x=>cfg.efecDian||!x.efectivo).reduce((s,x)=>s+x.saldo,0)+S.bienes.reduce((s,x)=>s+x.valor,0)+S.prestamos.reduce((s,p)=>s+Math.max(0,pendiente(p)),0);
   const topes=[["Ingresos brutos del año (incluye regalos)",ingY,DY.ing,"ing",1],["Patrimonio (cuentas + bienes + lo que te deben)",patr,DY.pat,"pat",0],["Consumos con tarjeta de crédito",tc,DY.tc,"tc",1],["Compras y consumos totales",compras,DY.comp,"comp",1],["Consignaciones y depósitos",consig,DY.cons,"cons",1]];
   const supera=topes.some(t=>t[1]>=t[2]*U);
   const ss=c.ssOn?c.ss:c.ss0, ret=m.ingresos.reduce((s,i)=>s+(i.ret||0),0);
@@ -484,6 +484,7 @@ function pro(k,m,c,dis){
    ${supera?`<div class="light r"><span class="dot">🔴</span><div><b>Ya superas al menos un tope: te toca declarar.</b></div></div>`:""}
    ${topes.map(t=>{const lim=t[2]*U,p=t[1]/lim;return `<div class="tope"><div class="t1"><span>${t[0]}</span><b>${fmt(t[1])} / ${fmt(lim)}</b></div>${meter(p,p>=1?"var(--bad)":p>=.8?"var(--warn)":"var(--good)")}<small style="color:var(--muted)">${pct(p)} del tope (${t[2].toLocaleString("es-CO")} UVT)${p>=.8&&p<1?" · ¡cerca!":""}${t[4]&&+k.slice(5,7)<12&&t[1]?` · si sigues así, a diciembre: <b>${fmt(proy(t[1]))}</b>${proy(t[1])>=lim&&p<1?" ⚠️ pasarías el tope":""}`:""}</small></div>`;}).join("")}
    ${emprY?`<div class="switch ${cfg.emprDian!==false?"on":""}" data-act="emprDian" style="margin-top:10px"><div><b>🏪 Sumar mis emprendimientos a mis ingresos brutos (${fmt(emprY)})</b><br><small style="color:var(--muted)">Si el emprendimiento no es una empresa aparte, lo que vende cuenta como ingreso tuyo ante la DIAN. Si es en conjunto, se cuenta la mitad. Confírmalo con un contador.</small></div><div class="tg"></div></div>`:""}
+   <div class="switch ${cfg.efecDian?"on":""}" data-act="efecDian" style="margin-top:10px"><div><b>💵 Contar el efectivo en la DIAN</b><br><small style="color:var(--muted)">Apagado: lo que entra y tienes en efectivo no suma en ningún tope. Ojo: por ley el ingreso en efectivo también es ingreso; préndelo si tu contador te lo pide.</small></div><div class="tg"></div></div>
    <h3 style="margin-top:14px">Valores para ${y}</h3><p class="help" style="margin:0 0 6px">Vienen con lo vigente hoy. Cuando el gobierno publique los definitivos, cámbialos aquí y todo se recalcula.</p>
    <div class="row"><span>UVT ${y}</span><input class="money" inputmode="numeric" data-dy="${y}:uvt" value="$${miles(DY.uvt)}"></div>
    ${topes.map(t=>`<div class="row"><span>Tope ${t[0].split(" (")[0].toLowerCase()} (UVT)</span><input class="money" inputmode="numeric" data-dy="${y}:${t[3]}" data-tasa value="${miles(t[2])}" style="max-width:120px"></div>`).join("")}</div>
@@ -665,6 +666,7 @@ function act(a){
   else if(a==="addBien"){const n=prompt("¿Qué bien? (ej. Moto):");if(!n)return;S.bienes.push({id:uid(),nombre:n,valor:0});}
   else if(a==="pro"){S.cfg.pro=!S.cfg.pro;}
   else if(a==="metasTg"){S.cfg.metas=!S.cfg.metas;}
+  else if(a==="efecDian"){S.cfg.efecDian=!S.cfg.efecDian;}
   else if(a==="emprDian"){S.cfg.emprDian=S.cfg.emprDian===false;}
   else if(a==="addEmprMov"){const e=S.empr.find(x=>x.id===val("emEmpr"));const monto=parse(val("emMonto"));if(!e){alert("Elige el emprendimiento.");return;}if(!monto){alert("Escribe el monto.");return;}
     const tipo=val("emTipo"),f=val("emFecha")||fechaDef(k),nota=val("emNota");
