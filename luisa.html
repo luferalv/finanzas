@@ -212,7 +212,7 @@ function saldoCta(c,hasta){return S.mov.filter(v=>v.cuenta===c&&v.fecha.slice(0,
 /* fondos: pagos del año (provisiones) y metas */
 const mesesEntre=(a,b)=>{const[y1,m1]=a.split("-").map(Number),[y2,m2]=b.split("-").map(Number);return (y2-y1)*12+(m2-m1);};
 function acumFondo(f,hasta){return S.fondoMov.filter(v=>v.fondoId===f.id&&v.fecha.slice(0,7)<=(hasta||"9999-12")).reduce((s,v)=>s+(v.tipo==="aporte"?v.monto:-v.monto),0);}
-function aportesFondo(f,k){return S.fondoMov.filter(v=>v.fondoId===f.id&&v.tipo==="aporte"&&v.fecha.slice(0,7)===k).reduce((s,v)=>s+v.monto,0);}
+function aportesFondo(f,k){return S.fondoMov.filter(v=>v.fondoId===f.id&&v.tipo==="aporte"&&!v.inicial&&v.fecha.slice(0,7)===k).reduce((s,v)=>s+v.monto,0);}
 function mesesFondo(f,k){if(!f.fecha)return 0;return Math.max(1,mesesEntre(k,f.fecha.slice(0,7)));}
 function cuotaFondo(f,k){if(!f.objetivo||!f.fecha)return 0;if(f.fecha.slice(0,7)<k)return 0;const falta=f.objetivo-acumFondo(f,antMes(k));return falta<=0?0:Math.ceil(falta/mesesFondo(f,k)/1000)*1000;}
 function calc(k){
@@ -513,7 +513,7 @@ function fondoCard(f,k,dis){const ac=acumFondo(f,"9999-12"),cu=cuotaFondo(f,k),a
    <div class="row"><span>Llevo ahorrado</span><b>${fmt(ac)} ${f.objetivo?"de "+fmt(f.objetivo):""}</b></div>
    ${!f.objetivo||!f.fecha?`<p class="help" style="margin:4px 0">Pon el valor y la fecha y te calculo la cuota mensual.</p>`:vencido?`<p class="help" style="margin:4px 0">⚠️ La fecha ya pasó. ${f.tipo==="prov"?"Si ya lo pagaste, toca \"Ya lo pagué\".":"Cambia la fecha si aún no la cumples."}</p>`:
      `<div class="row"><span>Cuota de ${nombreMes(k)} <small>(${mr<=0?"vence este mes":"faltan "+mr+(mr===1?" mes":" meses")})</small></span><b style="font-size:17px">${fmt(cu)}</b></div><div class="row"><span>Aparté este mes</span><b class="${ap>=cu&&cu?"pos":""}">${fmt(ap)}</b></div>`}
-   ${dis?"":`<div class="form"><input class="money" id="fa_${f.id}" inputmode="numeric" placeholder="${cu?"$"+miles(cu):"$ Monto"}"><button class="btn small" data-faporte="${f.id}">Apartar</button>
+   ${dis?"":`<div class="form"><input class="money" id="fa_${f.id}" inputmode="numeric" placeholder="${cu?"$"+miles(cu):"$ Monto"}"><button class="btn small" data-faporte="${f.id}">Apartar</button><button class="btn small ghost" data-fini="${f.id}">Ya tenía ahorrado</button>
      ${f.tipo==="prov"?`<button class="btn small ghost" data-fpago="${f.id}">✅ Ya lo pagué</button>`:`<button class="btn small ghost" data-fpago="${f.id}">Usé esta plata</button>`}</div>`}</div>`;}
 function pagos(k,m,c,dis){const fs=S.fondos.filter(f=>f.tipo==="prov");
   return `<div class="card"><h2>📆 Pagos del año</h2><p class="help">Lo que llega una o dos veces al año (SOAT, impuesto del vehículo, tecnomecánica, matrícula, seguros) se divide en cuotas mensuales para que no te tome por sorpresa. La cuota sale de lo que falta entre los meses que quedan, y se suma sola a tus <b>esenciales</b>.</p>
@@ -616,6 +616,8 @@ function bind(){
     S.fondos.push({id:uid(),tipo:e.dataset.addfondo,nombre:n,objetivo:0,fecha:""});up();});
   Q("[data-faporte]",e=>{const f=S.fondos.find(x=>x.id===e.dataset.faporte),k=S.actual,inp=document.getElementById("fa_"+f.id);const monto=parse(inp.value)||cuotaFondo(f,k);if(!monto){alert("Escribe cuánto apartaste.");return;}
     S.fondoMov.push({id:uid(),fondoId:f.id,tipo:"aporte",monto,fecha:fechaDef(k)});up();});
+  Q("[data-fini]",e=>{const f=S.fondos.find(x=>x.id===e.dataset.fini),k=S.actual;const monto=parse(prompt("¿Cuánto tenías ya guardado para esto antes de usar la app?","")||"");if(!monto)return;
+    S.fondoMov.push({id:uid(),fondoId:f.id,tipo:"aporte",inicial:true,monto,fecha:fechaDef(antMes(k)).slice(0,8)+"01"});up();});
   Q("[data-fpago]",e=>{const f=S.fondos.find(x=>x.id===e.dataset.fpago),k=S.actual,ac=acumFondo(f,"9999-12");
     const v=parse(prompt(f.tipo==="prov"?"¿Cuánto pagaste?":"¿Cuánto usaste?","$"+miles(Math.min(ac,f.objetivo||ac)))||"");if(!v)return;
     S.fondoMov.push({id:uid(),fondoId:f.id,tipo:"pago",monto:Math.min(v,Math.max(ac,0)),fecha:fechaDef(k)});
