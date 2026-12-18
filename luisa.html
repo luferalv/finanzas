@@ -21,7 +21,9 @@
 html,body{margin:0}
 body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:15px;padding-bottom:84px}
 .top{background:radial-gradient(120% 140% at 0% 0%,#38bdf8 0%,#0369a1 55%,#0c4a6e 100%);color:#fff;padding:18px 16px 64px;border-radius:0 0 28px 28px}
-.top .wrap{max-width:980px;margin:0 auto}
+.top .wrap{max-width:980px;margin:0 auto;position:relative}
+.gear{position:absolute;top:-4px;right:0;background:rgba(255,255,255,.2);border:0;border-radius:12px;font-size:20px;padding:6px 10px;cursor:pointer}
+.top h1{padding-right:52px}
 .top h1{margin:0;font-size:22px}
 .top .sub{opacity:.85;font-size:13px;margin-top:2px}
 .monthbar{display:flex;align-items:center;gap:8px;margin-top:14px;flex-wrap:wrap}
@@ -133,7 +135,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:12px 12px 24p
 </head>
 <body>
 <div class="top"><div class="wrap">
-  <h1>🌸 Mis finanzas · Luisa</h1>
+  <h1>🌸 Mis finanzas · Luisa</h1><button id="btnAjustes" class="gear" aria-label="Ajustes">⚙️</button>
   <div class="sub">Presupuesto al revés · 20 / 50 / 30 · Método Vortex <span id="proChip"></span></div>
   <div class="monthbar">
     <button id="prevM" aria-label="Mes anterior">‹</button>
@@ -230,7 +232,8 @@ const quienes=()=>{const set=new Set();Object.values(S.meses).forEach(m=>m.ingre
 const mi=(p,v,dis)=>`<input class="money" inputmode="numeric" data-p="${p}" value="$${miles(v)}" ${dis?"disabled":""}>`;
 const cl=n=>n<0?"neg":(n>0?"pos":"");
 const meter=(p,color)=>`<div class="meter"><i style="width:${Math.min(100,Math.max(0,p*100))}%;background:${color}"></i></div>`;
-function tabs(){const t=[["inicio","🏠","Inicio"],["ingresos","💵","Ingresos"],["gastos","🧾","Gastos"],["deudas","💳","Deudas"],["pagos","📆","Pagos del año"],["cimientos","🧱","Cimientos"]];
+function tabs(){const oc=S.cfg.ocultas||[];return tabs0().filter(x=>!oc.includes(x[0]));}
+function tabs0(){const t=[["inicio","🏠","Inicio"],["ingresos","💵","Ingresos"],["gastos","🧾","Gastos"],["deudas","💳","Deudas"],["pagos","📆","Pagos del año"],["cimientos","🧱","Cimientos"]];
   if(S.cfg.metas)t.push(["metas","🎯","Metas"]);
   t.push(["anio","📊","Año"]);if(S.cfg.pro)t.push(["pro","⭐","Super Pro"]);t.push(["mes","📅","Mes"]);return t;}
 
@@ -239,10 +242,10 @@ function render(){
   document.getElementById("mesNombre").textContent=nombreMes(k);
   const ch=document.getElementById("mesChip");ch.className="chip "+(dis?"closed":"open");ch.textContent=dis?"🔒 Cerrado":"● Abierto";
   document.getElementById("proChip").innerHTML=S.cfg.pro?' · <span class="chip pro">⭐ Super Pro</span>':"";
-  const T=tabs();if(!T.some(t=>t[0]===S.tab))S.tab="inicio";
+  const T=tabs();if(S.tab!=="ajustes"&&!T.some(t=>t[0]===S.tab))S.tab="inicio";
   document.getElementById("tabs").innerHTML=T.map(t=>`<button data-tab="${t[0]}" class="${S.tab===t[0]?"on":""}"><span>${t[1]}</span>${t[2]}</button>`).join("");
   const banner=dis?`<div class="banner closed">🔒 ${nombreMes(k)} está cerrado: puedes verlo y exportarlo. <button class="btn small ghost" data-act="reabrir">Reabrir para corregir</button></div>`:"";
-  const V={inicio,ingresos,gastos,deudas,pagos,metas,cimientos,anio,pro,mes}[S.tab]||inicio;
+  const V={inicio,ingresos,gastos,deudas,pagos,metas,cimientos,anio,pro,mes,ajustes}[S.tab]||inicio;
   document.getElementById("app").innerHTML=banner+V(k,m,c,dis);bind();
 }
 
@@ -508,6 +511,18 @@ function metas(k,m,c,dis){const fs=S.fondos.filter(f=>f.tipo==="meta");
    ${fs.map(f=>`<div class="card">${fondoCard(f,k,dis)}</div>`).join("")}
    ${dis?"":`<div class="card"><button class="btn" data-addfondo="meta" data-n="">+ Nueva meta</button></div>`}`;}
 
+function ajustes(k,m,c,dis){const cfg=S.cfg;
+  return `<div class="card"><h2>⚙️ Ajustes</h2><p class="help">Prende o apaga las pestañas que quieres ver. Lo que apagues no se borra: solo se esconde.</p>
+   <div class="row"><span>Me pago primero (% de mi ingreso)</span><select class="txt" data-cfg="ahorroPct" style="width:auto">${[5,10,15,20,25,30].map(n=>`<option ${n===cfg.ahorroPct?"selected":""}>${n}</option>`).join("")}</select></div>
+   <div class="switch ${cfg.pro?"on":""}" data-act="pro" style="margin-top:10px"><div><b>⭐ Modo Super Pro</b><br><small style="color:var(--muted)">Seguridad social detallada, topes DIAN, quién consignó, cuentas y bienes.</small></div><div class="tg"></div></div>
+   <div class="switch ${cfg.metas?"on":""}" data-act="metasTg" style="margin-top:10px"><div><b>🎯 Pestaña de metas</b><br><small style="color:var(--muted)">Ahorro para viajes, cursos o compras grandes.</small></div><div class="tg"></div></div>
+   <div class="switch ${!(cfg.ocultas||[]).includes("deudas")?"on":""}" data-vis="deudas" style="margin-top:10px"><div><b>💳 Deudas</b><br><small style="color:var(--muted)">Lo que debes y lo que te deben.</small></div><div class="tg"></div></div>
+   <div class="switch ${!(cfg.ocultas||[]).includes("pagos")?"on":""}" data-vis="pagos" style="margin-top:10px"><div><b>📆 Pagos del año</b><br><small style="color:var(--muted)">SOAT, impuestos y otros pagos anuales.</small></div><div class="tg"></div></div>
+   <div class="switch ${!(cfg.ocultas||[]).includes("cimientos")?"on":""}" data-vis="cimientos" style="margin-top:10px"><div><b>🧱 Cimientos</b><br><small style="color:var(--muted)">Fondo de imprevistos y reserva de oxígeno (Método Vortex).</small></div><div class="tg"></div></div>
+   <div class="switch ${!(cfg.ocultas||[]).includes("anio")?"on":""}" data-vis="anio" style="margin-top:10px"><div><b>📊 Año</b><br><small style="color:var(--muted)">Gráficos y estadísticas del año.</small></div><div class="tg"></div></div>
+</div>
+  <div class="card"><button class="btn ghost" data-tab="inicio">← Volver</button></div>`;
+}
 function mes(k,m,c,dis){
   const ks=Object.keys(S.meses).sort().reverse(),cfg=S.cfg;
   return `<div class="card"><h2>🏡 Enviar a la casa</h2><p class="help">${window.Nube&&window.Nube.conectado()?"✅ Como entraste con Google, tu ingreso y lo que pones para la casa <b>llegan solos</b> a la App Hogar cada vez que los cambias. No tienes que mandar nada. El botón es solo por si quieres avisar por WhatsApp.":"Este botón lo manda por WhatsApp. En la versión web, entrando con Google, esto llega solo al Hogar."}</p>
@@ -516,11 +531,7 @@ function mes(k,m,c,dis){
   <div class="card"><h2>📅 Todos los meses</h2><p class="help">Abre cualquier mes anterior para verlo o corregirlo. Si corriges uno cerrado, ciérralo de nuevo.</p>
    ${ks.map(x=>{const cc=calc(x);return `<div class="mv"><div class="tx"><b>${nombreMes(x)}</b> ${S.meses[x].cerrado?"🔒":"●"}<small>Entró ${fmt(cc.ing)} · Gastado ${fmt(cc.real)}</small></div><button class="btn small ghost" data-goto="${x}">${x===k?"Viendo":"Abrir"}</button></div>`;}).join("")}</div>
   <div class="card"><h2>Cerrar y exportar ${nombreMes(k)}</h2><p class="help">Al cerrar, el mes queda congelado, se abre el siguiente con el mismo planeado y se descargan el reporte y el respaldo.</p>
-   <div class="actions">${dis?"":`<button class="btn" data-act="cerrar">✅ Cerrar ${nombreMes(k)}</button>`}<button class="btn ghost" data-act="rep">📄 Reporte HTML</button><button class="btn ghost" data-act="csv">📊 Excel (CSV)</button><button class="btn ghost" data-act="bak">💾 Respaldo</button><button class="btn ghost" data-act="res">♻️ Restaurar</button></div></div>
-  <div class="card"><h2>⚙️ Ajustes</h2>
-   <div class="row"><span>Me pago primero (% de mi ingreso)</span><select class="txt" data-cfg="ahorroPct" style="width:auto">${[5,10,15,20,25,30].map(n=>`<option ${n===cfg.ahorroPct?"selected":""}>${n}</option>`).join("")}</select></div>
-   <div class="switch ${cfg.pro?"on":""}" data-act="pro" style="margin-top:10px"><div><b>⭐ Modo Super Pro</b><br><small style="color:var(--muted)">Seguridad social detallada, topes DIAN, quién consignó, cuentas y bienes.</small></div><div class="tg"></div></div>
-   <div class="switch ${cfg.metas?"on":""}" data-act="metasTg" style="margin-top:10px"><div><b>🎯 Pestaña de metas</b><br><small style="color:var(--muted)">Ahorro para viajes, cursos o compras grandes.</small></div><div class="tg"></div></div></div>`;
+   <div class="actions">${dis?"":`<button class="btn" data-act="cerrar">✅ Cerrar ${nombreMes(k)}</button>`}<button class="btn ghost" data-act="rep">📄 Reporte HTML</button><button class="btn ghost" data-act="csv">📊 Excel (CSV)</button><button class="btn ghost" data-act="bak">💾 Respaldo</button><button class="btn ghost" data-act="res">♻️ Restaurar</button></div></div>`;
 }
 
 /* ---------- eventos ---------- */
@@ -572,6 +583,7 @@ function bind(){
     if(v>ac)alert("Pagaste "+fmt(v-ac)+" más de lo que tenías apartado. Anota esa diferencia en Gastos.");
     if(f.tipo==="prov"&&f.fecha){const[y,mm,dd]=f.fecha.split("-");f.fecha=(+y+1)+"-"+mm+"-"+dd;f.objetivo=v;}
     up();});
+  Q("[data-vis]",e=>{const k=e.dataset.vis,oc=S.cfg.ocultas=S.cfg.ocultas||[];const i=oc.indexOf(k);if(i>=0)oc.splice(i,1);else oc.push(k);up();});
   Q("[data-goto]",e=>{S.actual=e.dataset.goto;up();});
   Q("[data-act]",e=>act(e.dataset.act));
   const ic=document.getElementById("inClase");if(ic)ic.addEventListener("change",()=>{const re=ic.value==="reembolso";document.getElementById("inPrest").classList.toggle("hidden",!re);document.getElementById("inConcepto").classList.toggle("hidden",re);});
@@ -657,6 +669,7 @@ document.getElementById("fileRestore").addEventListener("change",e=>{const f=e.t
     if(confirm("Esto reemplaza todos los datos de este navegador. ¿Seguir?")){S=d;load2();save();render();}}catch(x){alert("No se pudo leer el archivo.");}e.target.value="";};r.readAsText(f);});
 function load2(){S.cfg=Object.assign(cfgBase(),S.cfg||{});["deudas","abonos","mov","dian","cuentas","bienes","prestamos","cobros","fondos","fondoMov"].forEach(x=>{if(!S[x])S[x]=[];});
   if(!S.cuentas.some(c=>c.efectivo))S.cuentas.unshift({id:uid(),nombre:"Efectivo",saldo:0,efectivo:true});}
+document.getElementById("btnAjustes").addEventListener("click",()=>{S.tab="ajustes";save();render();window.scrollTo(0,0);});
 document.getElementById("prevM").addEventListener("click",()=>{const a=antMes(S.actual);if(S.meses[a]){S.actual=a;save();render();}else alert("No hay meses anteriores a "+nombreMes(S.actual)+".");});
 document.getElementById("nextM").addEventListener("click",()=>{const n=sigMes(S.actual);if(S.meses[n]){S.actual=n;save();render();}else alert("El mes siguiente se crea al cerrar "+nombreMes(S.actual)+" (pestaña Mes).");});
 document.addEventListener("input",e=>{const i=e.target;if(!i.classList||!i.classList.contains("money")||i.dataset.tasa!==undefined)return;const d=i.value.replace(/\D/g,"");i.value=d?"$"+miles(+d):"";});
