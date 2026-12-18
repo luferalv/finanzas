@@ -265,13 +265,17 @@ const cuotaMes=(d,k)=>d.pagado&&d.pagado[k]?0:(d.cuotas&&d.cuotas[k]!=null?d.cuo
 const pausa=k=>(S.meses[k]&&S.meses[k].pausa)||{};
 const ahorroDe=(k,ref)=>pausa(k).ahorro?0:Math.round(ref*S.cfg.ahorroPct/100);
 // Base de la seguridad social del mes: lo que me pagaron (por defecto), lo que trabajé (valor del contrato del mes) o el mínimo
+const trabajos=()=>S.cfg.trabajos||(S.cfg.trabajos=[]);
+function trabTotal(k){const b=(S.meses[k]&&S.meses[k].ssBase)||{};return trabajos().length?trabajos().reduce((s,t)=>s+((b.vals||{})[t.id]||0),0):(b.valor||0);}
 function baseSS(k,ing,b3){const m=S.meses[k],b=(m&&m.ssBase)||{};
-  if(b.modo==="trabajado")return b.valor||0; if(b.modo==="minimo")return S.cfg.smmlv/0.4;
+  if(b.modo==="trabajado")return trabTotal(k); if(b.modo==="minimo")return S.cfg.smmlv/0.4;
   return trabMes(k)||(ing?0:b3);}
 const ssBaseUI=(k,dis)=>{const m=S.meses[k],b=m.ssBase||{},md=b.modo||"cobrado";
   return `<div class="row" style="margin-top:6px"><span>Se calcula sobre</span><select class="txt" data-ssmodo="1" style="width:auto;padding:4px 6px;font-size:13px" ${dis?"disabled":""}>
     <option value="cobrado" ${md==="cobrado"?"selected":""}>Lo que me pagaron este mes</option><option value="trabajado" ${md==="trabajado"?"selected":""}>Lo que trabajé este mes (aunque no me hayan pagado)</option><option value="minimo" ${md==="minimo"?"selected":""}>El mínimo (1 salario mínimo)</option></select></div>
-   ${md==="trabajado"?`<div class="row"><span>Valor de lo que trabajé en ${nombreMes(k)}</span><input class="money" inputmode="numeric" data-ssval="1" value="$${miles(b.valor||0)}" ${dis?"disabled":""}></div>`:""}
+   ${md==="trabajado"?`${trabajos().length?trabajos().map(t=>`<div class="row"><span style="display:flex;gap:6px;align-items:center;flex:1"><input class="txt" data-trnom="${t.id}" value="${esc(t.nombre)}" ${dis?"disabled":""} aria-label="Nombre del trabajo">${dis?"":`<button class="btn x" data-trdel="${t.id}" title="Quitar trabajo">✕</button>`}</span><input class="money" inputmode="numeric" data-trval="${t.id}" value="$${miles((b.vals||{})[t.id]||0)}" ${dis?"disabled":""}></div>`).join(""):`<div class="row"><span>Valor de lo que trabajé en ${nombreMes(k)}</span><input class="money" inputmode="numeric" data-ssval="1" value="$${miles(b.valor||0)}" ${dis?"disabled":""}></div>`}
+   ${dis?"":`<button class="btn small ghost" data-act="addTrabajo">+ Agregar trabajo</button>`}
+   ${trabajos().length?`<div class="row"><span><b>Total trabajado en ${nombreMes(k)}</b></span><b>${fmt(trabTotal(k))}</b></div>`:""}`:""}
    <p class="help" style="margin:4px 0 0">Se paga mes vencido: la de ${nombreMes(k)} se paga en ${nombreMes(sigMes(k))}. Si trabajaste sin contrato o aún no te pagan, puedes pagarla igual sobre lo trabajado o sobre el mínimo para no perder la cobertura.</p>`;};
 function calc(k){
   const m=S.meses[k],ing=ingMes(k),b3=base3(k),ref=ing||b3;
@@ -684,6 +688,9 @@ function bind(){
   Q("[data-pausa]",e=>{const m=M();m.pausa=m.pausa||{};const id=e.dataset.pausa;if(m.pausa[id])delete m.pausa[id];else m.pausa[id]=true;save();render();});
   Q("select[data-ssmodo]",e=>{const m=M();m.ssBase=Object.assign(m.ssBase||{},{modo:e.value});save();render();},"change");
   Q("input[data-ssval]",e=>{const m=M();m.ssBase=Object.assign(m.ssBase||{},{valor:parse(e.value)});save();render();},"change");
+  Q("input[data-trval]",e=>{const m=M();m.ssBase=m.ssBase||{};m.ssBase.vals=m.ssBase.vals||{};m.ssBase.vals[e.dataset.trval]=parse(e.value);save();render();},"change");
+  Q("input[data-trnom]",e=>{const t=trabajos().find(x=>x.id===e.dataset.trnom);t.nombre=e.value.trim()||t.nombre;save();render();},"change");
+  Q("[data-trdel]",e=>{const t=trabajos().find(x=>x.id===e.dataset.trdel);if(!confirm("¿Quitar \""+t.nombre+"\" de la lista de trabajos?"))return;S.cfg.trabajos=trabajos().filter(x=>x!==t);save();render();});
   Q("[data-addcat]",e=>{const n=prompt("Nombre del gasto:");if(n){M().cats.push({id:uid(),tipo:e.dataset.addcat,nombre:n,plan:0,r1:0,r2:0,key:""});up();}});
   Q("[data-deling]",e=>{if(confirm("¿Borrar este pago?")){const m=M();m.ingresos=m.ingresos.filter(x=>x.id!==e.dataset.deling);up();}});
   Q("[data-deldeu]",e=>{if(confirm("¿Quitar esta deuda y sus abonos?")){S.deudas=S.deudas.filter(x=>x.id!==e.dataset.deldeu);S.abonos=S.abonos.filter(a=>a.deudaId!==e.dataset.deldeu);up();}});
@@ -761,6 +768,8 @@ function act(a){
     else{S.emprMov.push({id:uid(),emprId:e.id,tipo,monto,fecha:f,nota});
       if(tipo==="mepague"){m.ingresos.push({id:uid(),clase:"trabajo",concepto:"Pago de "+e.nombre,monto,fecha:f,quien:e.nombre,cuentaId:"",cuenta:"",ret:0});}}}
   else if(a==="addEmpr"){nuevoEmpr(null);return;}
+  else if(a==="addTrabajo"){const n=(prompt("¿Qué trabajo es? (ej. Contrato con la empresa X, clases, diseño)")||"").trim();if(!n)return;
+    const t={id:uid(),nombre:n};if(!trabajos().length&&m.ssBase&&m.ssBase.valor){m.ssBase.vals={[t.id]:m.ssBase.valor};}trabajos().push(t);}
   else if(a==="ingVar"){S.cfg.ingVar=!S.cfg.ingVar;}
   else if(a==="ssToggle"){if(m.cerrado)return;m.ssOn=m.ssOn===false;}
   else if(a==="enviar"){enviar();return;}
