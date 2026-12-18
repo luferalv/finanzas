@@ -226,7 +226,7 @@ const qDe=x=>{const d=+x.dia||0;return !d?0:(d>=15&&d<=29?1:2);};
 function pagadoCaja(k){const c=calc(k);return c.real-S.gmov.filter(g=>g.pago==="tc"&&g.fecha.slice(0,7)===k).reduce((s,g)=>s+g.monto,0);}
 function marcarSaldos(){const k=hoyMes();S.cfg.snap={k,v:S.meses[k]?pagadoCaja(k):0,f:hoy()};}
 // Lo que pagué desde la última vez que actualicé los saldos de mis cuentas
-function pagadoDesde(){const sn=S.cfg.snap;if(!sn||!S.meses[sn.k])return 0;return Math.max(0,pagadoCaja(sn.k)-sn.v);}
+function pagadoDesde(){const sn=S.cfg.snap;if(!sn||!S.meses[sn.k])return 0;const p=pagadoCaja(sn.k);if(p<sn.v)sn.v=p;return p-sn.v;}
 function porPagarCard(k,m,c){
   const nx=nombreMes(sigMes(k)),esHoy=k===hoyMes(),dHoy=+hoy().slice(8,10);
   const planDe=x=>x.key==="ahorro"?ahorroDe(k,c.ref):x.plan;
@@ -245,9 +245,7 @@ function porPagarCard(k,m,c){
     <p class="help">Como tu ingreso es variable, cada vez que te entra plata aparta en este orden: primero tu ahorro (págate primero), luego lo que vence más pronto. Lo que no tiene día va al final. Pon el día de pago de cada gasto en la pestaña Gastos.</p>
     <div class="grid2"><div class="stat"><div class="lbl">Tengo hoy para pagar</div><div class="val">${fmt(disp)}</div><div class="help" style="margin:4px 0 0">Cuentas de Inicio sin 🔒${plataNegocios()?", menos la plata de tus negocios":""}${pd?`, menos ${fmt(pd)} que pagaste desde que actualizaste tus saldos`:""}</div></div>
     <div class="stat"><div class="lbl">${disp>=tot?"Me sobra":"Me falta conseguir"}</div><div class="val ${disp>=tot?"pos":"neg"}">${fmt(Math.abs(disp-tot))}</div><div class="help" style="margin:4px 0 0">Falta pagar ${fmt(tot)}</div></div></div>
-    ${S.cfg.snap?`<p class="help" style="margin:6px 0">Saldos actualizados el ${esc(S.cfg.snap.f)}. Cada pago o aporte que anotes después se descuenta solo. Lo que pagas con tarjeta de crédito no se descuenta (no sale de tus cuentas).</p>
-      ${S.cfg.snap.k===k&&S.cfg.snap.v>0?`<div class="light y"><span class="dot">🟡</span><div>Hay <b>${fmt(S.cfg.snap.v)}</b> de pagos de ${nombreMes(k)} que anotaste <b>antes</b> de actualizar tus saldos y no se están descontando. Si esos pagos los hiciste después de mirar el saldo del banco, tócalo: <button class="btn small" data-act="snapTodo">Descontarlos también</button></div></div>`:""}
-      ${S.cfg.snap.k===k&&S.cfg.snap.v===0&&S.cfg.snap.v0>0?`<p class="help" style="margin:4px 0">Se están descontando todos los pagos de ${nombreMes(k)}. <button class="btn small ghost" data-act="snapDeshacer">Deshacer: ya estaban en el saldo</button></p>`:""}`:`<div class="light y"><span class="dot">🟡</span><div>Para que cada pago se descuente de lo que tienes, revisa los saldos en "Lo que tengo hoy" y toca <button class="btn small" data-act="saldosOk">Mis saldos están al día</button></div></div>`}
+    ${S.cfg.snap?`<p class="help" style="margin:6px 0">Saldos actualizados el ${esc(S.cfg.snap.f)}. Cada pago o aporte que anotes después se descuenta solo. Lo que pagas con tarjeta de crédito no se descuenta (no sale de tus cuentas).</p>`:`<div class="light y"><span class="dot">🟡</span><div>Para que cada pago se descuente de lo que tienes, revisa los saldos en "Lo que tengo hoy" y toca <button class="btn small" data-act="saldosOk">Mis saldos están al día</button></div></div>`}
     ${rows||`<p class="help">¡Todo lo del mes está cubierto! 🎉</p>`}
     <p class="help" style="margin:6px 0 0">Lo que ya pagaste completo sale de esta lista.</p>
     <p class="help" style="margin:8px 0 0">El presupuesto se mide contra el promedio de tus últimos 3 meses (${c.b3?fmt(c.b3):"aún no hay"}) mientras no registres ingresos. Lo que no alcance este mes, cúbrelo con el siguiente ingreso antes de gastar en gustos.</p>
@@ -793,8 +791,7 @@ function act(a){
   else if(a==="addTrabajo"){const n=(prompt("¿Qué trabajo es? (ej. Contrato con la empresa X, clases, diseño)")||"").trim();if(!n)return;
     const t={id:uid(),nombre:n};if(!trabajos().length&&m.ssBase){if(m.ssBase.valor)m.ssBase.vals={[t.id]:m.ssBase.valor};if(m.ssBase.valorAnt)m.ssBase.valsAnt={[t.id]:m.ssBase.valorAnt};}trabajos().push(t);}
   else if(a==="saldosOk"){marcarSaldos();}
-  else if(a==="snapTodo"){const sn=S.cfg.snap;sn.v0=sn.v;sn.v=0;}
-  else if(a==="snapDeshacer"){const sn=S.cfg.snap;sn.v=sn.v0||0;delete sn.v0;}
+
   else if(a==="ingVar"){S.cfg.ingVar=!S.cfg.ingVar;}
   else if(a==="ssToggle"){if(m.cerrado)return;m.ssOn=m.ssOn===false;}
   else if(a==="enviar"){enviar();return;}
