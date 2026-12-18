@@ -201,11 +201,11 @@ const regalosMes=k=>(S.meses[k]?S.meses[k].ingresos.filter(i=>i.clase==="regalo"
 function pendiente(p,hasta){return p.monto-S.cobros.filter(c=>c.prestamoId===p.id&&c.fecha.slice(0,7)<=(hasta||"9999-12")).reduce((s,c)=>s+c.monto,0);}
 function base3(k){const ks=[];let x=k;for(let i=0;i<3;i++){x=antMes(x);if(S.meses[x]&&ingMes(x)>0)ks.push(x);}return ks.length?ks.reduce((s,y)=>s+ingMes(y),0)/ks.length:0;}
 const ARL_T={1:0.522,2:1.044,3:2.436,4:4.35,5:6.96},ROM=["","I","II","III","IV","V"];
-const arlNivel=k=>{const m=S.meses[k];return +(m&&m.arl)||+S.cfg.arlNivel||1;};
-const arlSel=(k,dis)=>`<select class="txt" data-arl="1" style="width:auto;padding:4px 6px;font-size:13px" ${dis?"disabled":""} aria-label="Nivel de riesgo ARL">${[1,2,3,4,5].map(n=>`<option value="${n}" ${arlNivel(k)===n?"selected":""}>Riesgo ${ROM[n]} · ${String(ARL_T[n]).replace(".",",")}%</option>`).join("")}</select>`;
+const arlNivel=k=>{const m=S.meses[k];if(m&&m.arl!=null)return +m.arl;return S.cfg.arlNivel!=null?+S.cfg.arlNivel:1;};
+const arlSel=(k,dis)=>`<select class="txt" data-arl="1" style="width:auto;padding:4px 6px;font-size:13px" ${dis?"disabled":""} aria-label="Nivel de riesgo ARL"><option value="0" ${arlNivel(k)===0?"selected":""}>No la pago este mes</option>${[1,2,3,4,5].map(n=>`<option value="${n}" ${arlNivel(k)===n?"selected":""}>Riesgo ${ROM[n]} · ${String(ARL_T[n]).replace(".",",")}%</option>`).join("")}</select>`;
 const arlAyuda=`<p class="help" style="margin:4px 0 0">El riesgo depende de la actividad del contrato: I oficina, II algunas labores manuales, III a V trabajo más riesgoso (alturas, conducción, construcción). En riesgo IV y V, la ARL la paga quien te contrata.</p>`;
-function segSocial(ing,niv){const c=S.cfg;niv=niv||1;if(ing<=0)return{ibc:0,salud:0,pension:0,arl:0,fsp:0,total:0};
-  const ibc=Math.min(25*c.smmlv,Math.max(c.smmlv,ing*0.4));const salud=ibc*0.125,pension=ibc*0.16,arl=c.arl&&niv<4?ibc*ARL_T[niv]/100:0,fsp=ibc>=4*c.smmlv?ibc*0.01:0;
+function segSocial(ing,niv){const c=S.cfg;niv=niv==null?1:niv;if(ing<=0)return{ibc:0,salud:0,pension:0,arl:0,fsp:0,total:0};
+  const ibc=Math.min(25*c.smmlv,Math.max(c.smmlv,ing*0.4));const salud=ibc*0.125,pension=ibc*0.16,arl=c.arl&&niv>0&&niv<4?ibc*ARL_T[niv]/100:0,fsp=ibc>=4*c.smmlv?ibc*0.01:0;
   return{ibc,salud,pension,arl,fsp,total:salud+pension+arl+fsp};}
 function saldoDeuda(d,hasta){const h=hasta||"9999-12";return d.saldoIni+S.cargos.filter(c=>c.deudaId===d.id&&c.fecha.slice(0,7)<=h).reduce((s,c)=>s+c.monto,0)-S.abonos.filter(a=>a.deudaId===d.id&&a.fecha.slice(0,7)<=h).reduce((s,a)=>s+a.monto,0);}
 // Lo que se abona para cubrir compras ya anotadas como gasto no se cuenta otra vez.
