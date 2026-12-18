@@ -28,7 +28,7 @@ const correo = () => (user && user.email || "").toLowerCase();
 
 /* ---------- barra visible ---------- */
 const css = document.createElement("style");
-css.textContent = `#nube{max-width:980px;margin:10px auto 0;padding:0 12px}
+css.textContent = `#nube{margin:12px 0 0;color:#1f2937}
 #nube .nb{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:#fff;border-radius:14px;padding:10px 14px;box-shadow:0 2px 10px rgba(0,0,0,.07);font-size:14px}
 #nube .nb b{font-weight:700}#nube .sp{flex:1}
 #nube button{border:0;border-radius:999px;padding:8px 14px;font-weight:700;cursor:pointer;background:#1f2937;color:#fff;font-size:14px}
@@ -37,7 +37,7 @@ css.textContent = `#nube{max-width:980px;margin:10px auto 0;padding:0 12px}
 #nube .ok{color:#047857}#nube .warn{color:#b45309}#nube small{color:#6b7280}`;
 document.head.appendChild(css);
 const bar = document.createElement("div"); bar.id = "nube";
-const topEl = document.querySelector(".top"); topEl.parentNode.insertBefore(bar, topEl.nextSibling);
+const topEl = document.querySelector(".top .wrap") || document.querySelector(".top"); topEl.appendChild(bar);
 let estado = "";
 function pinta(extra) {
   if (!user) {
@@ -62,7 +62,7 @@ bar.addEventListener("click", async ev => {
     if (m === correo()) { alert("Ese es tu propio correo. Escribe el de tu pareja."); return; }
     const ts = Date.now();
     try { const nuevo = await addDoc(collection(db, "hogares"), { members: [correo(), m], data: JSON.stringify(APP.get()), ts, dev: DEV, envios: {} });
-      localStorage.setItem(TSK, String(ts)); escuchar(nuevo); } catch (e) { alert("No se pudo crear: " + e.message); }
+      localStorage.setItem(TSK, String(ts)); escuchar(nuevo); } catch (e) { if (!denegado(e)) alert("No se pudo crear: " + e.message); }
   }
 });
 function setEstado(e) { estado = e; if (user) pintaActual(); }
@@ -85,7 +85,7 @@ function subir() {
   localStorage.setItem(TSK, String(ts));
   setEstado("sub");
   const p = APP.kind === "hogar" ? updateDoc(ref, { data, ts, dev: DEV }) : setDoc(ref, { data, ts, dev: DEV });
-  p.then(() => { setEstado("ok"); if (APP.kind === "personal") autoCasa(); }).catch(e => { console.warn(e); setEstado("err"); });
+  p.then(() => { setEstado("ok"); if (APP.kind === "personal") autoCasa(); }).catch(e => { console.warn(e); if (!denegado(e)) setEstado("err"); });
 }
 // Las apps personales mandan solas su ingreso y aporte al Hogar cuando cambian.
 const ENVK = APP.key + "_envio";
@@ -130,6 +130,12 @@ function aplicarDatos(d, primera, pendiente) {
   } else if (d.ts <= localTs) { if (primera && d.ts < localTs) subir(); return; }
   try { APP.set(JSON.parse(d.data)); localStorage.setItem(TSK, String(d.ts)); setEstado("ok"); } catch (e) { console.warn(e); }
 }
+let avisado = false;
+function denegado(e) {
+  if (!(e && (e.code === "permission-denied" || /permission/i.test(e.message || "")))) return false;
+  if (!avisado) { avisado = true; alert("La cuenta " + correo() + " no tiene acceso a estas apps.\nEntra con tu cuenta autorizada."); signOut(auth); }
+  return true;
+}
 function escuchar(r) {
   if (unsub) unsub(); ref = r; listo = false; let primera = true;
   unsub = onSnapshot(ref, { includeMetadataChanges: false }, s => { recibir(s, primera); primera = false; }, e => { console.warn(e); setEstado("err"); });
@@ -159,10 +165,10 @@ async function buscarHogar() {
 }
 
 onAuthStateChanged(auth, u => {
-  user = u; if (unsub) { unsub(); unsub = null; } ref = null; listo = false; pintaActual = () => pinta();
+  user = u; if (u) avisado = false; if (unsub) { unsub(); unsub = null; } ref = null; listo = false; pintaActual = () => pinta();
   if (!u) { pinta(); return; }
   estado = "ok"; pinta();
-  if (APP.kind === "hogar") buscarHogar().catch(e => { console.warn(e); setEstado("err"); });
+  if (APP.kind === "hogar") buscarHogar().catch(e => { console.warn(e); if (!denegado(e)) setEstado("err"); });
   else escuchar(doc(db, "users", u.uid, "apps", APP.slug));
 });
 pinta();
