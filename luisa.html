@@ -271,21 +271,20 @@ function trVal(k,key,id){const b=(S.meses[k]&&S.meses[k].ssBase)||{};if(b[key]&&
   if(key==="valsAnt"){const pb=(S.meses[antMes(k)]&&S.meses[antMes(k)].ssBase)||{};return (pb.vals||{})[id]||0;}return 0;}
 function trabTotal(k,key){key=key||"vals";const b=(S.meses[k]&&S.meses[k].ssBase)||{};return trabajos().length?trabajos().reduce((s,t)=>s+trVal(k,key,t.id),0):(key==="valsAnt"?(b.valorAnt||0):(b.valor||0));}
 function baseSS(k,ing,b3){const m=S.meses[k],b=(m&&m.ssBase)||{};
-  if(b.modo==="trabajado")return trabTotal(k);
   if(b.modo==="anterior")return trabTotal(k,"valsAnt"); if(b.modo==="minimo")return S.cfg.smmlv/0.4;
   return trabMes(k)||(ing?0:b3);}
-const ssBaseUI=(k,dis)=>{const m=S.meses[k],b=m.ssBase||{},md=b.modo||"cobrado",ant=nombreMes(antMes(k)),key=md==="anterior"?"valsAnt":"vals",mesT=md==="anterior"?ant:nombreMes(k);
+const ssBaseUI=(k,dis)=>{const m=S.meses[k],b=m.ssBase||{},md=(b.modo==="trabajado"?"":b.modo)||"cobrado",ant=nombreMes(antMes(k)),key=md==="anterior"?"valsAnt":"vals",mesT=md==="anterior"?ant:nombreMes(k);
   const lista=()=>`${trabajos().length?trabajos().map(t=>`<div class="row"><span style="display:flex;gap:6px;align-items:center;flex:1"><input class="txt" data-trnom="${t.id}" value="${esc(t.nombre)}" ${dis?"disabled":""} aria-label="Nombre del trabajo">${dis?"":`<button class="btn x" data-trdel="${t.id}" title="Quitar trabajo">✕</button>`}</span><input class="money" inputmode="numeric" data-trval="${t.id}" data-trkey="${key}" value="$${miles(trVal(k,key,t.id))}" ${dis?"disabled":""}></div>`).join(""):`<div class="row"><span>Lo que trabajé en ${mesT}</span><input class="money" inputmode="numeric" data-ssval="1" data-trkey="${key}" value="$${miles(md==="anterior"?(b.valorAnt||0):(b.valor||0))}" ${dis?"disabled":""}></div>`}
    ${dis?"":`<button class="btn small ghost" data-act="addTrabajo">+ Agregar trabajo</button>`}
    ${trabajos().length?`<div class="row"><span><b>Total trabajado en ${mesT}</b></span><b>${fmt(trabTotal(k,key))}</b></div>`:""}`;
   return `<div class="remember" style="margin:8px 0"><h3>¿Sobre qué pago la seguridad social?</h3><ul>
     <li><b>Lo que me pagaron este mes:</b> toma lo que registraste como ingreso de trabajo en ${nombreMes(k)}. Sirve si te pagan el mismo mes que trabajas.</li>
-    <li><b>Lo que trabajé este mes:</b> escribes cuánto vale lo que trabajaste en ${nombreMes(k)}, aunque todavía no te hayan pagado. Esa planilla la pagas en ${nombreMes(sigMes(k))}.</li>
+    
     <li><b>Lo que trabajé el mes pasado (mes vencido):</b> lo que pagas en ${nombreMes(k)} por lo que trabajaste en ${ant}. Es la forma más fácil de planear, porque es la planilla que de verdad sale de tu plata este mes.</li>
     <li><b>El mínimo:</b> pagas sobre 1 salario mínimo. Sirve para no perder la cobertura cuando no tienes contrato o no sabes cuánto te van a pagar.</li></ul></div>
    <div class="row"><span>Se calcula sobre</span><select class="txt" data-ssmodo="1" style="width:auto;padding:4px 6px;font-size:13px" ${dis?"disabled":""}>
-    <option value="cobrado" ${md==="cobrado"?"selected":""}>Lo que me pagaron este mes</option><option value="trabajado" ${md==="trabajado"?"selected":""}>Lo que trabajé este mes</option><option value="anterior" ${md==="anterior"?"selected":""}>Lo que trabajé el mes pasado (mes vencido)</option><option value="minimo" ${md==="minimo"?"selected":""}>El mínimo (1 salario mínimo)</option></select></div>
-   ${md==="trabajado"||md==="anterior"?lista():""}`;};
+    <option value="cobrado" ${md==="cobrado"?"selected":""}>Lo que me pagaron este mes</option><option value="anterior" ${md==="anterior"?"selected":""}>Lo que trabajé el mes pasado (mes vencido)</option><option value="minimo" ${md==="minimo"?"selected":""}>El mínimo (1 salario mínimo)</option></select></div>
+   ${md==="anterior"?lista():""}`;};
 function calc(k){
   const m=S.meses[k],ing=ingMes(k),b3=base3(k),ref=ing||b3;
   const ssOn=m.ssOn!==false;const ss0=segSocial(baseSS(k,ing,b3),arlNivel(k));const ss=ssOn?ss0:{ibc:0,salud:0,pension:0,arl:0,fsp:0,total:0};
