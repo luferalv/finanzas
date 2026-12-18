@@ -183,7 +183,7 @@ let S;
 function load(){try{S=JSON.parse(localStorage.getItem(KEY));}catch(e){S=null;}
   if(!S||!S.meses){const k=hoyMes();S={actual:k,tab:"inicio",meses:{},cfg:cfgBase(),deudas:[],abonos:[],mov:[],dian:[],cuentas:[],bienes:[]};S.meses[k]=mesNuevo();
 }
-  S.cfg=Object.assign(cfgBase(),S.cfg||{});["deudas","abonos","mov","dian","cuentas","bienes","prestamos","cobros","fondos","fondoMov"].forEach(x=>{if(!S[x])S[x]=[];});
+  S.cfg=Object.assign(cfgBase(),S.cfg||{});["deudas","abonos","mov","dian","cuentas","bienes","prestamos","cobros","fondos","fondoMov","empr","emprMov"].forEach(x=>{if(!S[x])S[x]=[];});
   if(!S.cfg.mig1){S.cfg.pro=PRO_DEFAULT;Object.values(S.meses).forEach(x=>{if(x.ssOn===undefined)x.ssOn=SS_DEFAULT;});S.cfg.mig1=true;save();}
   if(!S.cfg.mig2){if(!S.cuentas.some(c=>c.efectivo))S.cuentas.unshift({id:uid(),nombre:"Efectivo",saldo:0,efectivo:true});S.cfg.mig2=true;save();}}
 function save(){localStorage.setItem(KEY,JSON.stringify(S));if(window.Nube)window.Nube.push();}
@@ -192,7 +192,7 @@ const M=()=>S.meses[S.actual];
 /* ---------- cálculos ---------- */
 const esTrabajo=i=>!i.clase||i.clase==="trabajo";
 const cuenta=i=>esTrabajo(i)||i.clase==="otro";
-const CLASES={trabajo:["💼","Pago por mi trabajo"],otro:["📈","Otro ingreso"],regalo:["🎁","Regalo"],prestamo:["🏦","Préstamo que me hicieron"],traslado:["🔁","Traslado entre mis cuentas"],reembolso:["↩️","Me devolvieron plata"]};
+const CLASES={trabajo:["💼","Pago por mi trabajo"],otro:["📈","Otro ingreso"],regalo:["🎁","Regalo"],prestamo:["🏦","Préstamo que me hicieron"],traslado:["🔁","Traslado entre mis cuentas"],reembolso:["↩️","Me devolvieron plata"],empr:["🏪","Plata de un emprendimiento"]};
 const trabMes=k=>(S.meses[k]?S.meses[k].ingresos.filter(esTrabajo).reduce((s,i)=>s+i.monto,0):0);
 const ingMes=k=>(S.meses[k]?S.meses[k].ingresos.filter(cuenta).reduce((s,i)=>s+i.monto,0):0);
 const regalosMes=k=>(S.meses[k]?S.meses[k].ingresos.filter(i=>i.clase==="regalo").reduce((s,i)=>s+i.monto,0):0);
@@ -234,7 +234,7 @@ const mi=(p,v,dis)=>`<input class="money" inputmode="numeric" data-p="${p}" valu
 const cl=n=>n<0?"neg":(n>0?"pos":"");
 const meter=(p,color)=>`<div class="meter"><i style="width:${Math.min(100,Math.max(0,p*100))}%;background:${color}"></i></div>`;
 function tabs(){const oc=S.cfg.ocultas||[];return tabs0().filter(x=>!oc.includes(x[0]));}
-function tabs0(){const t=[["inicio","🏠","Inicio"],["ingresos","💵","Ingresos"],["gastos","🧾","Gastos"],["deudas","💳","Deudas"],["pagos","📆","Pagos del año"],["cimientos","🧱","Cimientos"]];
+function tabs0(){const t=[["inicio","🏠","Inicio"],["ingresos","💵","Ingresos"],["gastos","🧾","Gastos"],["deudas","💳","Deudas"],["emprendimientos","🏪","Negocios"],["pagos","📆","Pagos del año"],["cimientos","🧱","Cimientos"]];
   if(S.cfg.metas)t.push(["metas","🎯","Metas"]);
   t.push(["anio","📊","Año"]);if(S.cfg.pro)t.push(["pro","⭐","Super Pro"]);t.push(["mes","📅","Mes"]);return t;}
 
@@ -246,7 +246,7 @@ function render(){
   const T=tabs();if(S.tab!=="ajustes"&&!T.some(t=>t[0]===S.tab))S.tab="inicio";
   document.getElementById("tabs").innerHTML=T.map(t=>`<button data-tab="${t[0]}" class="${S.tab===t[0]?"on":""}"><span>${t[1]}</span>${t[2]}</button>`).join("");
   const banner=dis?`<div class="banner closed">🔒 ${nombreMes(k)} está cerrado: puedes verlo y exportarlo. <button class="btn small ghost" data-act="reabrir">Reabrir para corregir</button></div>`:"";
-  const V={inicio,ingresos,gastos,deudas,pagos,metas,cimientos,anio,pro,mes,ajustes}[S.tab]||inicio;
+  const V={inicio,ingresos,gastos,deudas,emprendimientos,pagos,metas,cimientos,anio,pro,mes,ajustes}[S.tab]||inicio;
   document.getElementById("app").innerHTML=banner+V(k,m,c,dis);bind();
 }
 
@@ -296,7 +296,8 @@ function ingresos(k,m,c,dis){
    ${(()=>{const no=m.ingresos.filter(i=>!cuenta(i)).reduce((s,i)=>s+i.monto,0);return no?`<div class="row"><span>Entró pero no es ingreso (regalos, préstamos, traslados)</span><b>${fmt(no)}</b></div>`:"";})()}
    <p class="help" style="margin-top:10px">Para el presupuesto cuentan tu trabajo y otros ingresos (ventas, rendimientos). La seguridad social sale solo de tu trabajo. Regalos, préstamos que te hacen, traslados y plata que te devuelven no son ingreso: se guardan aparte. Si te prestan, la deuda se crea sola en la pestaña Deudas. Como eres independiente, el presupuesto usa el promedio de tus últimos 3 meses (${c.b3?fmt(c.b3):"aún no hay"}) para no planear con un mes muy bueno o muy malo.</p></div>
   ${dis?"":`<div class="card"><h2>Registrar plata que me entró</h2><div class="form">
-   <select class="txt" id="inClase"><option value="trabajo">💼 Pago por mi trabajo</option><option value="otro">📈 Otro ingreso (venta, rendimientos, bono)</option><option value="regalo">🎁 Regalo</option><option value="prestamo">🏦 Me prestaron plata</option><option value="traslado">🔁 Traslado entre mis cuentas</option>${S.prestamos.some(p=>pendiente(p)>0)?`<option value="reembolso">↩️ Me devolvieron plata que me debían</option>`:""}</select>
+   <select class="txt" id="inClase"><option value="trabajo">💼 Pago por mi trabajo</option><option value="otro">📈 Otro ingreso (venta, rendimientos, bono)</option><option value="regalo">🎁 Regalo</option><option value="prestamo">🏦 Me prestaron plata</option><option value="empr">🏪 Plata de un emprendimiento (no es mía)</option><option value="traslado">🔁 Traslado entre mis cuentas</option>${S.prestamos.some(p=>pendiente(p)>0)?`<option value="reembolso">↩️ Me devolvieron plata que me debían</option>`:""}</select>
+   <select class="txt hidden" id="inEmpr">${S.empr.map(e=>`<option value="${e.id}">🏪 ${esc(e.nombre)}${e.conjunto?" (en conjunto)":""}</option>`).join("")}<option value="__new">➕ Nuevo emprendimiento…</option></select>
    <select class="txt hidden" id="inPrest">${S.prestamos.filter(p=>pendiente(p)>0).map(p=>`<option value="${p.id}">${esc(p.persona)} · ${esc(p.concepto)} (debe ${fmt(pendiente(p))})</option>`).join("")}</select>
    <input class="txt" id="inConcepto" list="fuentesList" placeholder="¿De quién? (cliente, persona)"><datalist id="fuentesList">${[...new Set(Object.values(S.meses).flatMap(x=>x.ingresos.map(i=>(i.concepto||"").trim())).filter(Boolean))].map(n=>`<option value="${esc(n)}">`).join("")}</datalist>
    <input class="money" id="inMonto" inputmode="numeric" placeholder="$ Monto">
@@ -451,7 +452,8 @@ function dianY(y){const b={uvt:S.cfg.uvt,ing:1400,pat:4500,tc:1400,comp:1400,con
 function pro(k,m,c,dis){
   const y=k.slice(0,4),cfg=S.cfg,DY=dianY(y),U=DY.uvt;
   const mesesY=Object.keys(S.meses).filter(x=>x.slice(0,4)===y&&x<=k).length||1,proy=v=>Math.round(v/Math.max(1,+k.slice(5,7))*12);
-  const ingY=Object.keys(S.meses).filter(x=>x.slice(0,4)===y).reduce((s,x)=>s+ingMes(x)+regalosMes(x),0);
+  const emprY=Object.keys(S.meses).filter(x=>x.slice(0,4)===y).reduce((s,x)=>s+S.meses[x].ingresos.filter(i=>i.clase==="empr").reduce((a,i)=>{const e=S.empr.find(z=>z.id===i.emprId);return a+(e&&e.conjunto?i.monto/2:i.monto);},0),0);
+  const ingY=Object.keys(S.meses).filter(x=>x.slice(0,4)===y).reduce((s,x)=>s+ingMes(x)+regalosMes(x),0)+(cfg.emprDian!==false?emprY:0);
   const gastY=Object.keys(S.meses).filter(x=>x.slice(0,4)===y).reduce((s,x)=>s+calc(x).real,0);
   const dY=t=>S.dian.filter(v=>v.tipo===t&&v.fecha.slice(0,4)===y).reduce((s,v)=>s+v.monto,0);
   const tc=dY("tarjeta"),dep=dY("consignacion"),compras=gastY+tc;
@@ -474,6 +476,7 @@ function pro(k,m,c,dis){
   <div class="card"><h2>⭐ DIAN: ¿declaro renta en ${+y+1}?</h2><p class="help">Si en ${y} superas <b>cualquiera</b> de estos topes, debes declarar renta en ${+y+1}. UVT ${y}: ${fmt(U)}. Confírmalo con un contador antes de declarar.</p>
    ${supera?`<div class="light r"><span class="dot">🔴</span><div><b>Ya superas al menos un tope: te toca declarar.</b></div></div>`:""}
    ${topes.map(t=>{const lim=t[2]*U,p=t[1]/lim;return `<div class="tope"><div class="t1"><span>${t[0]}</span><b>${fmt(t[1])} / ${fmt(lim)}</b></div>${meter(p,p>=1?"var(--bad)":p>=.8?"var(--warn)":"var(--good)")}<small style="color:var(--muted)">${pct(p)} del tope (${t[2].toLocaleString("es-CO")} UVT)${p>=.8&&p<1?" · ¡cerca!":""}${t[4]&&+k.slice(5,7)<12&&t[1]?` · si sigues así, a diciembre: <b>${fmt(proy(t[1]))}</b>${proy(t[1])>=lim&&p<1?" ⚠️ pasarías el tope":""}`:""}</small></div>`;}).join("")}
+   ${emprY?`<div class="switch ${cfg.emprDian!==false?"on":""}" data-act="emprDian" style="margin-top:10px"><div><b>🏪 Sumar mis emprendimientos a mis ingresos brutos (${fmt(emprY)})</b><br><small style="color:var(--muted)">Si el emprendimiento no es una empresa aparte, lo que vende cuenta como ingreso tuyo ante la DIAN. Si es en conjunto, se cuenta la mitad. Confírmalo con un contador.</small></div><div class="tg"></div></div>`:""}
    <h3 style="margin-top:14px">Valores para ${y}</h3><p class="help" style="margin:0 0 6px">Vienen con lo vigente hoy. Cuando el gobierno publique los definitivos, cámbialos aquí y todo se recalcula.</p>
    <div class="row"><span>UVT ${y}</span><input class="money" inputmode="numeric" data-dy="${y}:uvt" value="$${miles(DY.uvt)}"></div>
    ${topes.map(t=>`<div class="row"><span>Tope ${t[0].split(" (")[0].toLowerCase()} (UVT)</span><input class="money" inputmode="numeric" data-dy="${y}:${t[3]}" data-tasa value="${miles(t[2])}" style="max-width:120px"></div>`).join("")}</div>
@@ -524,12 +527,33 @@ function ajustes(k,m,c,dis){const cfg=S.cfg;
    <div class="switch ${cfg.pro?"on":""}" data-act="pro" style="margin-top:10px"><div><b>⭐ Modo Super Pro</b><br><small style="color:var(--muted)">Seguridad social detallada, topes DIAN, quién consignó, cuentas y bienes.</small></div><div class="tg"></div></div>
    <div class="switch ${cfg.metas?"on":""}" data-act="metasTg" style="margin-top:10px"><div><b>🎯 Pestaña de metas</b><br><small style="color:var(--muted)">Ahorro para viajes, cursos o compras grandes.</small></div><div class="tg"></div></div>
    <div class="switch ${!(cfg.ocultas||[]).includes("deudas")?"on":""}" data-vis="deudas" style="margin-top:10px"><div><b>💳 Deudas</b><br><small style="color:var(--muted)">Lo que debes y lo que te deben.</small></div><div class="tg"></div></div>
+   <div class="switch ${!(cfg.ocultas||[]).includes("emprendimientos")?"on":""}" data-vis="emprendimientos" style="margin-top:10px"><div><b>🏪 Negocios</b><br><small style="color:var(--muted)">Plata de tus emprendimientos que pasa por tus cuentas.</small></div><div class="tg"></div></div>
    <div class="switch ${!(cfg.ocultas||[]).includes("pagos")?"on":""}" data-vis="pagos" style="margin-top:10px"><div><b>📆 Pagos del año</b><br><small style="color:var(--muted)">SOAT, impuestos y otros pagos anuales.</small></div><div class="tg"></div></div>
    <div class="switch ${!(cfg.ocultas||[]).includes("cimientos")?"on":""}" data-vis="cimientos" style="margin-top:10px"><div><b>🧱 Cimientos</b><br><small style="color:var(--muted)">Fondo de imprevistos y reserva de oxígeno (Método Vortex).</small></div><div class="tg"></div></div>
    <div class="switch ${!(cfg.ocultas||[]).includes("anio")?"on":""}" data-vis="anio" style="margin-top:10px"><div><b>📊 Año</b><br><small style="color:var(--muted)">Gráficos y estadísticas del año.</small></div><div class="tg"></div></div>
 </div>
   <div class="card"><button class="btn ghost" data-tab="inicio">← Volver</button></div>`;
 }
+function nuevoEmpr(sel){const n=(prompt("Nombre del emprendimiento:")||"").trim();if(!n){if(sel)sel.value=(S.empr[0]||{}).id||"";return;}
+  const e={id:uid(),nombre:n,conjunto:confirm("¿Es en conjunto con otra persona?\n\nAceptar = sí, es en conjunto\nCancelar = es solo mío")};S.empr.push(e);save();
+  if(sel){const o=document.createElement("option");o.value=e.id;o.textContent="🏪 "+n+(e.conjunto?" (en conjunto)":"");sel.insertBefore(o,sel.lastElementChild);sel.value=e.id;}else render();}
+function emprEntradas(e,hasta){let t=0;Object.keys(S.meses).forEach(x=>{if(x<=(hasta||"9999-12"))S.meses[x].ingresos.forEach(i=>{if(i.clase==="empr"&&i.emprId===e.id)t+=i.monto;});});return t;}
+function emprSalidas(e,hasta){return S.emprMov.filter(v=>v.emprId===e.id&&v.fecha.slice(0,7)<=(hasta||"9999-12")).reduce((s,v)=>s+v.monto,0);}
+const EMT={gasto:"🧾 Gasto del emprendimiento",socio:"🤝 Le pasé su parte a mi socio(a)",mepague:"💼 Me pagué a mí (sí es mío)",saque:"🏦 La pasé a la cuenta del emprendimiento"};
+function emprendimientos(k,m,c,dis){
+  const movs=[...S.emprMov.filter(v=>v.fecha.slice(0,7)===k).map(v=>({...v,sal:true})),...m.ingresos.filter(i=>i.clase==="empr").map(i=>({id:i.id,emprId:i.emprId,tipo:"entra",monto:i.monto,fecha:i.fecha,nota:i.concepto}))].sort((a,b)=>b.fecha.localeCompare(a.fecha));
+  return `<div class="card"><h2>🏪 Emprendimientos</h2><p class="help">Plata que entra a tus cuentas pero <b>no es tuya</b>: es de tus emprendimientos. No cuenta como tu ingreso ni en el 20/50/30, pero sí suma en las consignaciones de la DIAN. Lo único que es tuyo es lo que te pagas a ti.</p>
+   ${S.empr.length?S.empr.map(e=>{const sal=emprEntradas(e)-emprSalidas(e);return `<div class="row"><span>🏪 <b>${esc(e.nombre)}</b>${e.conjunto?` <small style="color:var(--muted)">· en conjunto</small>`:""}<br><small style="color:var(--muted)">Entró ${fmt(emprEntradas(e))} · salió ${fmt(emprSalidas(e))}</small></span><span style="text-align:right"><b class="${sal<0?"neg":""}">${fmt(sal)}</b><br><small style="color:var(--muted)">tengo guardado</small></span></div>`;}).join(""):`<p class="help">Aún no tienes emprendimientos. Crea el primero.</p>`}
+   ${dis?"":`<button class="btn small ghost" data-act="addEmpr">+ Emprendimiento</button>`}</div>
+  <div class="light y"><span class="dot">💡</span><div><b>Recuerda:</b> lo ideal es que cada emprendimiento tenga su propia cuenta. Mientras tanto, aquí ves cuánto de lo que hay en tus cuentas es del negocio y no tuyo.</div></div>
+  ${dis||!S.empr.length?"":`<div class="card"><h3>Anotar movimiento</h3><div class="form">
+    <select class="txt" id="emEmpr">${S.empr.map(e=>`<option value="${e.id}">🏪 ${esc(e.nombre)}</option>`).join("")}<option value="__new">➕ Nuevo emprendimiento…</option></select>
+    <select class="txt" id="emTipo"><option value="entra">⬇️ Entró plata del emprendimiento</option>${Object.entries(EMT).map(([k2,v])=>`<option value="${k2}">${v}</option>`).join("")}</select>
+    <input class="money" id="emMonto" inputmode="numeric" placeholder="$ Monto"><input class="txt" id="emNota" placeholder="Detalle (opcional)">
+    ${ctaSel("emCuenta","¿A qué cuenta llegó? (si entró)")}<input class="txt" id="emFecha" type="date" value="${fechaDef(k)}">
+    <button class="btn" data-act="addEmprMov">Guardar</button></div>
+    <p class="help" style="margin:8px 0 0">"Me pagué a mí" se anota solo en tus Ingresos como pago por tu trabajo.</p></div>`}
+  <div class="card"><h2>Movimientos de ${nombreMes(k)}</h2>${movs.length?movs.map(v=>{const e=S.empr.find(x=>x.id===v.emprId)||{nombre:"?"};return `<div class="mv"><div class="ic ${v.tipo==="entra"?"in":"out"}">${v.tipo==="entra"?"⬇️":EMT[v.tipo].split(" ")[0]}</div><div class="tx"><b>${esc(e.nombre)} · ${v.tipo==="entra"?"entró":esc(EMT[v.tipo].replace(/^\S+ /,""))}</b><small>${esc(v.fecha)}${v.nota?" · "+esc(v.nota):""}</small></div><b>${fmt(v.monto)}</b>${dis?"":`<button class="btn x" ${v.sal?`data-delem="${v.id}"`:`data-deling="${v.id}"`}>✕</button>`}</div>`;}).join(""):`<p class="help">Nada este mes.</p>`}</div>`;}
 function mes(k,m,c,dis){
   const ks=Object.keys(S.meses).sort().reverse(),cfg=S.cfg;
   return `<div class="card"><h2>🏡 Enviar a la casa</h2><p class="help">${window.Nube&&window.Nube.conectado()?"✅ Como entraste con Google, tu ingreso y lo que pones para la casa <b>llegan solos</b> a la App Hogar cada vez que los cambias. No tienes que mandar nada. El botón es solo por si quieres avisar por WhatsApp.":"Este botón lo manda por WhatsApp. En la versión web, entrando con Google, esto llega solo al Hogar."}</p>
@@ -592,9 +616,12 @@ function bind(){
     if(f.tipo==="prov"&&f.fecha){const[y,mm,dd]=f.fecha.split("-");f.fecha=(+y+1)+"-"+mm+"-"+dd;f.objetivo=v;}
     up();});
   Q("[data-vis]",e=>{const k=e.dataset.vis,oc=S.cfg.ocultas=S.cfg.ocultas||[];const i=oc.indexOf(k);if(i>=0)oc.splice(i,1);else oc.push(k);up();});
+  Q("[data-delem]",e=>{if(confirm("¿Borrar este movimiento?")){S.emprMov=S.emprMov.filter(x=>x.id!==e.dataset.delem);up();}});
   Q("[data-goto]",e=>{S.actual=e.dataset.goto;up();});
   Q("[data-act]",e=>act(e.dataset.act));
-  const ic=document.getElementById("inClase");if(ic)ic.addEventListener("change",()=>{const re=ic.value==="reembolso";document.getElementById("inPrest").classList.toggle("hidden",!re);document.getElementById("inConcepto").classList.toggle("hidden",re);});
+  const ic=document.getElementById("inClase");if(ic)ic.addEventListener("change",()=>{const re=ic.value==="reembolso",em=ic.value==="empr";document.getElementById("inPrest").classList.toggle("hidden",!re);document.getElementById("inEmpr").classList.toggle("hidden",!em);document.getElementById("inConcepto").classList.toggle("hidden",re);
+    if(em&&!S.empr.length)nuevoEmpr(document.getElementById("inEmpr"));});
+  Q("#inEmpr,#emEmpr",e=>{if(e.value==="__new")nuevoEmpr(e);},"change");
   Q("[data-delprest]",e=>{if(confirm("¿Borrar este registro y sus pagos?")){S.prestamos=S.prestamos.filter(x=>x.id!==e.dataset.delprest);S.cobros=S.cobros.filter(c=>c.prestamoId!==e.dataset.delprest);save();render();}});
 }
 const val=id=>document.getElementById(id)?document.getElementById(id).value:"";
@@ -604,7 +631,8 @@ function act(a){
   if(a==="addIng"){const monto=parse(val("inMonto"));if(!monto){alert("Escribe el monto.");return;}const clase=val("inClase")||"trabajo";
     if(clase==="reembolso"){const p=S.prestamos.find(x=>x.id===val("inPrest"));if(!p)return;S.cobros.push({id:uid(),prestamoId:p.id,monto,fecha:val("inFecha")||fechaDef(k)});save();render();alert("Listo: "+p.persona+" ahora te debe "+fmt(pendiente(p))+". No se contó como ingreso.");return;}
     if(clase==="prestamo"){const quien=val("inConcepto").trim()||prompt("¿Quién te prestó?")||"Alguien";S.deudas.push({id:uid(),nombre:"Préstamo de "+quien,saldoIni:monto,tasa:0,cuota:0});alert("Listo: se creó la deuda \"Préstamo de "+quien+"\" en la pestaña Deudas. Ponle el interés y la cuota si tiene.");}
-    m.ingresos.push({id:uid(),clase,concepto:val("inConcepto"),monto,fecha:val("inFecha")||fechaDef(k),quien:val("inQuien"),cuentaId:val("inCuenta"),cuenta:((S.cuentas.find(c=>c.id===val("inCuenta"))||{}).nombre||""),ret:parse(val("inRet"))});}
+    if(clase==="empr"&&!S.empr.find(x=>x.id===val("inEmpr"))){alert("Elige el emprendimiento.");return;}
+    m.ingresos.push({id:uid(),clase,emprId:clase==="empr"?val("inEmpr"):undefined,concepto:val("inConcepto")||(clase==="empr"?(S.empr.find(x=>x.id===val("inEmpr"))||{}).nombre:""),monto,fecha:val("inFecha")||fechaDef(k),quien:val("inQuien"),cuentaId:val("inCuenta"),cuenta:((S.cuentas.find(c=>c.id===val("inCuenta"))||{}).nombre||""),ret:parse(val("inRet"))});}
   else if(a==="addGasto"){const monto=parse(val("gMonto"));if(!monto){alert("Escribe cuánto.");return;}const c=m.cats.find(x=>x.id===val("gCat"));const f=val("gFecha")||fechaDef(k);
     if(f.slice(0,7)!==k){alert("Esa fecha no es de "+nombreMes(k)+".");return;}c["r"+quincena(f)]+=monto;}
   else if(a==="addAbono"){const monto=parse(val("abMonto"));if(!monto||!val("abDeu")){alert("Escribe el monto.");return;}S.abonos.push({id:uid(),deudaId:val("abDeu"),monto,fecha:val("abFecha")||fechaDef(k)});}
@@ -621,6 +649,13 @@ function act(a){
   else if(a==="addBien"){const n=prompt("¿Qué bien? (ej. Moto):");if(!n)return;S.bienes.push({id:uid(),nombre:n,valor:0});}
   else if(a==="pro"){S.cfg.pro=!S.cfg.pro;}
   else if(a==="metasTg"){S.cfg.metas=!S.cfg.metas;}
+  else if(a==="emprDian"){S.cfg.emprDian=S.cfg.emprDian===false;}
+  else if(a==="addEmprMov"){const e=S.empr.find(x=>x.id===val("emEmpr"));const monto=parse(val("emMonto"));if(!e){alert("Elige el emprendimiento.");return;}if(!monto){alert("Escribe el monto.");return;}
+    const tipo=val("emTipo"),f=val("emFecha")||fechaDef(k),nota=val("emNota");
+    if(tipo==="entra"){m.ingresos.push({id:uid(),clase:"empr",emprId:e.id,concepto:nota||e.nombre,monto,fecha:f,quien:"",cuentaId:val("emCuenta"),cuenta:((S.cuentas.find(c=>c.id===val("emCuenta"))||{}).nombre||""),ret:0});}
+    else{S.emprMov.push({id:uid(),emprId:e.id,tipo,monto,fecha:f,nota});
+      if(tipo==="mepague"){m.ingresos.push({id:uid(),clase:"trabajo",concepto:"Pago de "+e.nombre,monto,fecha:f,quien:e.nombre,cuentaId:"",cuenta:"",ret:0});}}}
+  else if(a==="addEmpr"){nuevoEmpr(null);return;}
   else if(a==="ssToggle"){if(m.cerrado)return;m.ssOn=m.ssOn===false;}
   else if(a==="enviar"){enviar();return;}
   else if(a==="cerrar"){cerrar();return;}
@@ -675,7 +710,7 @@ function reporte(k){const m=S.meses[k],c=calc(k);
 document.getElementById("fileRestore").addEventListener("change",e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();
   r.onload=()=>{try{const d=JSON.parse(r.result);if(!d||!d.meses||!d.cfg){alert("Ese archivo no es un respaldo de esta app.");return;}
     if(confirm("Esto reemplaza todos los datos de este navegador. ¿Seguir?")){S=d;load2();save();render();}}catch(x){alert("No se pudo leer el archivo.");}e.target.value="";};r.readAsText(f);});
-function load2(){S.cfg=Object.assign(cfgBase(),S.cfg||{});["deudas","abonos","mov","dian","cuentas","bienes","prestamos","cobros","fondos","fondoMov"].forEach(x=>{if(!S[x])S[x]=[];});
+function load2(){S.cfg=Object.assign(cfgBase(),S.cfg||{});["deudas","abonos","mov","dian","cuentas","bienes","prestamos","cobros","fondos","fondoMov","empr","emprMov"].forEach(x=>{if(!S[x])S[x]=[];});
   if(!S.cuentas.some(c=>c.efectivo))S.cuentas.unshift({id:uid(),nombre:"Efectivo",saldo:0,efectivo:true});}
 document.getElementById("btnAjustes").addEventListener("click",()=>{S.tab="ajustes";save();render();window.scrollTo(0,0);});
 document.getElementById("prevM").addEventListener("click",()=>{const a=antMes(S.actual);if(S.meses[a]){S.actual=a;save();render();}else alert("No hay meses anteriores a "+nombreMes(S.actual)+".");});
