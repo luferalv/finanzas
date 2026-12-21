@@ -225,15 +225,15 @@ function ssContratos(per){const sm=S.cfg.smmlv;let suma=0,arl=0;const det=[],dia
 // Lo que se paga de seguridad social en el mes k: la planilla vencida (mes anterior), salvo que ya se haya pagado;
 // y si ese mes toca pagar dos, también la del mes actual.
 const ssSuma=ps=>{const o={ibc:0,salud:0,pension:0,arl:0,fsp:0,total:0};ps.forEach(p=>{for(const x in o)o[x]+=p[x]||0;});return o;};
-function vencYaPagada(k){const m=S.meses[k],a=S.meses[antMes(k)];return !!(m&&m.ssVencPagada)||!!(a&&a.ssPlan==="doble");}
+function vencYaPagada(k){const m=S.meses[k],a=S.meses[antMes(k)];return !!(m&&m.ssVencPagada)||!!(a&&(a.ssPlan==="doble"||a.ssPlan==="actual"));}
 function ssDelMes(k,ing,b3){const m=S.meses[k],con=((m.ssBase||{}).modo==="contratos");
   if(!con){const r=segSocial(baseSS(k,ing,b3),arlNivel(k));if(m.ssVencPagada&&m.ssPlan!=="doble")return Object.assign(ssSuma([]),{partes:[]});return Object.assign(r,{partes:[{per:k,r}]});}
-  const partes=[];if(!vencYaPagada(k))partes.push({per:antMes(k),r:ssContratos(antMes(k))});if(m.ssPlan==="doble")partes.push({per:k,r:ssContratos(k)});
+  const partes=[];if(m.ssPlan!=="actual"&&!vencYaPagada(k))partes.push({per:antMes(k),r:ssContratos(antMes(k))});if(m.ssPlan==="doble"||m.ssPlan==="actual")partes.push({per:k,r:ssContratos(k)});
   return Object.assign(ssSuma(partes.map(x=>x.r)),{partes});}
-const ssPagoUI=(k,m,c)=>{if(!c.ssOn)return "";const dis=m.cerrado,ant=nombreMes(antMes(k)),con=((m.ssBase||{}).modo==="contratos"),auto=S.meses[antMes(k)]&&S.meses[antMes(k)].ssPlan==="doble",pag=m.ss.r1+m.ss.r2;
+const ssPagoUI=(k,m,c)=>{if(!c.ssOn)return "";const dis=m.cerrado,ant=nombreMes(antMes(k)),con=((m.ssBase||{}).modo==="contratos"),auto=S.meses[antMes(k)]&&["doble","actual"].includes(S.meses[antMes(k)].ssPlan),pag=m.ss.r1+m.ss.r2;
   return `<div class="fondo" style="margin-top:10px"><b>📅 ¿Qué pago en ${nombreMes(k)}?</b>
-   ${con?`<div class="row"><span>Este mes pago</span><select class="txt" data-ssplan="1" style="width:auto;padding:4px 6px;font-size:13px" ${dis?"disabled":""}><option value="" ${m.ssPlan!=="doble"?"selected":""}>Solo la vencida (planilla de ${ant})</option><option value="doble" ${m.ssPlan==="doble"?"selected":""}>La vencida y la de ${nombreMes(k)} (dos planillas)</option></select></div>`:""}
-   ${auto?`<p class="help" style="margin:4px 0">✓ La planilla de ${ant} ya la pagaste en ${ant} (ese mes pagaste dos).</p>`:`<label style="font-size:13px;display:block;margin:6px 0"><input type="checkbox" data-ssvp="1" ${m.ssVencPagada?"checked":""} ${dis?"disabled":""}> Ya pagué la planilla de ${ant} con plata de ${ant} (no la cuentes este mes)</label>`}
+   ${con?`<div class="row"><span>Este mes pago</span><select class="txt" data-ssplan="1" style="width:auto;padding:4px 6px;font-size:13px" ${dis?"disabled":""}><option value="" ${!m.ssPlan?"selected":""}>Solo la vencida (planilla de ${ant})</option><option value="doble" ${m.ssPlan==="doble"?"selected":""}>La vencida y la de ${nombreMes(k)} (dos planillas)</option><option value="actual" ${m.ssPlan==="actual"?"selected":""}>Solo la de ${nombreMes(k)} (la actual)</option></select></div>`:""}
+   ${m.ssPlan==="actual"?"":auto?`<p class="help" style="margin:4px 0">✓ La planilla de ${ant} ya la pagaste en ${ant}.</p>`:`<label style="font-size:13px;display:block;margin:6px 0"><input type="checkbox" data-ssvp="1" ${m.ssVencPagada?"checked":""} ${dis?"disabled":""}> Ya pagué la planilla de ${ant} con plata de ${ant} (no la cuentes este mes)</label>`}
    ${(c.ss.partes||[]).map(x=>`<div class="row"><span>Planilla de ${nombreMes(x.per)}</span><b>${fmt(x.r.total)}</b></div>`).join("")}
    <div class="row"><span><b>Me toca pagar en ${nombreMes(k)}</b></span><b style="font-size:17px">${fmt(c.ss.total)}</b></div>
    <div class="row"><span>Ya pagué</span>${mi("ss:pag",pag,dis)}</div>
