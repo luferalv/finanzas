@@ -1,6 +1,6 @@
 // Inicio de sesión (en la pantalla principal) y sincronización con Firebase para las 3 apps.
 import { initializeApp, getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut,
-  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, setDoc, onSnapshot } from "./firebase-bundle.js";
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, setDoc, onSnapshot, runTransaction } from "./firebase-bundle.js";
 
 const host = location.hostname;
 const CONFIG = {
@@ -54,14 +54,52 @@ let db;
 try { db = initializeFirestore(fb, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
 catch (e) { db = initializeFirestore(fb, {}); }
 
-const TSK = APP.key + "_ts", ENVK = APP.key + "_envio";
+const TSK = APP.key + "_ts", ENVK = APP.key + "_envio", BASEK = APP.key + "_base", BAKK = APP.key + "_bak";
+// BASEK = versión de la nube sobre la que están hechos los datos de este aparato.
+// Si la nube cambió desde entonces (otro aparato guardó), no se pisa: se trae lo de la nube y lo de aquí queda en una copia.
+const base = () => +localStorage.getItem(BASEK) || +localStorage.getItem(TSK) || 0;
+const setBase = t => { localStorage.setItem(BASEK, String(t)); localStorage.setItem(TSK, String(t)); };
+function copiaLocal(motivo) {
+  try {
+    if (!APP.tieneDatos()) return;
+    const data = JSON.stringify(APP.get()); let arr = []; try { arr = JSON.parse(localStorage.getItem(BAKK) || "[]"); } catch (e) {}
+    if (arr[0] && arr[0].data === data) return;
+    arr.unshift({ t: Date.now(), motivo, data }); localStorage.setItem(BAKK, JSON.stringify(arr.slice(0, 8)));
+  } catch (e) { console.warn("copia", e); }
+}
 const DEV = localStorage.getItem("finanzasDev") || (() => { const d = Math.random().toString(36).slice(2, 10); localStorage.setItem("finanzasDev", d); return d; })();
-let user = null, ref = null, unsub = null, timer = null, listo = false;
+let user = null, ref = null, unsub = null, timer = null, listo = false, ultimo = null;
 const HOGAR = () => doc(db, "hogares", "casa");
 
 // Chip pequeño en el encabezado (toca para volver al inicio)
 const chip = document.createElement("a");
-chip.href = "index.html"; chip.className = "chip";
+chip.href = "index.html"; chip.className = "chip"; chip.title = "Guardado en la nube · toca para ver copias o ir al inicio";
+chip.addEventListener("click", e => { e.preventDefault(); panelCopias(); });
+const fecha = t => new Date(t).toLocaleString("es-CO", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+function resumen(data) { try { const S = JSON.parse(data), ks = Object.keys(S.meses || {}).sort(); return ks.length ? "Meses: " + ks.map(k => { const [y, m] = k.split("-"); return ["", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"][+m] + " " + y.slice(2); }).join(", ") : ""; } catch (e) { return ""; } }
+function panelCopias() {
+  let loc = []; try { loc = JSON.parse(localStorage.getItem(BAKK) || "[]"); } catch (e) {}
+  const nube = (ultimo && Array.isArray(ultimo.copias)) ? ultimo.copias : [];
+  const items = [...loc.map(c => ({ t: c.t, data: c.data, txt: c.motivo, de: "En este aparato" })), ...nube.map(c => ({ t: c.ts, data: c.data, txt: "Versión guardada en la nube" + (c.dev === DEV ? " desde este aparato" : " desde otro aparato"), de: "En la nube" }))].sort((a, b) => b.t - a.t);
+  let el = $("nubePanel"); if (el) el.remove();
+  el = document.createElement("div"); el.id = "nubePanel";
+  el.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100;display:flex;align-items:flex-end;justify-content:center";
+  el.innerHTML = `<div style="background:#fff;color:#1f2937;max-width:560px;width:100%;max-height:85vh;overflow:auto;border-radius:18px 18px 0 0;padding:18px">
+    <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:17px">☁️ Nube y copias</b><button id="npX" class="btn small ghost">Cerrar</button></div>
+    <p class="help" style="margin:6px 0 10px">${user ? "Tus datos se guardan solos en tu cuenta. " : ""}Si algo se perdió o se borró, aquí hay copias automáticas de antes. Restaurar reemplaza lo que ves ahora (lo actual también queda como copia).</p>
+    <a href="index.html" class="btn small ghost" style="text-decoration:none;display:inline-block;margin-bottom:10px">🏠 Ir al inicio</a>
+    <h3 style="margin:6px 0">🕘 Copias</h3>
+    ${items.length ? items.map((c, i) => `<div class="mv"><div class="tx"><b>${fecha(c.t)} · ${c.de}</b><small>${c.txt}${resumen(c.data) ? " · " + resumen(c.data) : ""}</small></div><button class="btn small" data-rest="${i}">Restaurar</button></div>`).join("") : `<p class="help">Aún no hay copias. Se van creando solas cuando hay cambios.</p>`}</div>`;
+  document.body.appendChild(el);
+  el.addEventListener("click", e => { if (e.target === el || e.target.id === "npX") el.remove(); });
+  el.querySelectorAll("[data-rest]").forEach(b => b.onclick = () => {
+    const c = items[+b.dataset.rest];
+    if (!confirm("¿Restaurar la copia del " + fecha(c.t) + "?\n\nLo que ves ahora queda guardado como otra copia.")) return;
+    copiaLocal("Lo que había antes de restaurar una copia");
+    try { APP.set(JSON.parse(c.data)); localStorage.setItem(TSK, String(Date.now())); window.Nube.push(); toast("♻️ Copia restaurada"); } catch (x) { alert("No se pudo restaurar: " + x.message); }
+    el.remove();
+  });
+}
 chip.style.cssText = "text-decoration:none;margin-left:auto;background:rgba(255,255,255,.18);color:#fff;white-space:nowrap";
 const mb = document.querySelector(".monthbar"); if (mb) mb.appendChild(chip);
 function estado(t) { chip.textContent = t; }
@@ -73,15 +111,34 @@ function toast(t) {
   el.textContent = t; el.style.display = "block"; clearTimeout(el._t); el._t = setTimeout(() => { el.style.display = "none"; }, 5000);
 }
 
-function subir() {
+let subiendo = false;
+async function subir() {
   if (!user || !ref || !listo) return;
-  const ts = Date.now(), data = JSON.stringify(APP.get());
-  localStorage.setItem(TSK, String(ts));
-  estado("☁️ Guardando…");
-  setDoc(ref, { data, ts, dev: DEV }, { merge: true })
-    .then(() => { estado("☁️ Guardado"); if (APP.kind === "personal") autoCasa(); })
-    .catch(e => { console.warn(e); estado("☁️ Sin conexión"); });
+  if (subiendo) { window.Nube.push(); return; }
+  subiendo = true; estado("☁️ Guardando…");
+  const data = JSON.stringify(APP.get()), b = base(), ts = Math.max(Date.now(), b + 1);
+  let choque = null;
+  try {
+    await runTransaction(db, async tx => {
+      choque = null;
+      const snap = await tx.get(ref), r = snap.exists() ? snap.data() : {};
+      if (r.data && r.ts > b && r.data !== data) { choque = r; return; }
+      // Copias en la nube: guarda la versión anterior (máximo una cada 30 min, las últimas 8)
+      let copias = Array.isArray(r.copias) ? r.copias : [];
+      if (r.data && r.data !== data && (!copias[0] || copias[0].ts < r.ts - 30 * 60 * 1000)) copias = [{ ts: r.ts, dev: r.dev || "", data: r.data }, ...copias].slice(0, 8);
+      tx.set(ref, { data, ts, dev: DEV, copias }, { merge: true });
+    });
+    if (choque) {
+      copiaLocal("Mis cambios en este aparato (otro aparato había guardado algo más nuevo)");
+      APP.set(JSON.parse(choque.data)); setBase(choque.ts);
+      toast("⚠️ Otro aparato había guardado cambios más nuevos. Traje esos. Lo que hiciste aquí quedó en 🕘 Copias (toca ☁️ arriba).");
+    } else { setBase(ts); if (APP.kind === "personal") autoCasa(); }
+    estado("☁️ Guardado");
+  } catch (e) { console.warn(e); estado(e && e.code === "permission-denied" ? "🔒 Sin permiso" : "☁️ Sin conexión"); pendienteSubir = true; }
+  finally { subiendo = false; }
 }
+let pendienteSubir = false;
+window.addEventListener("online", () => { if (pendienteSubir) { pendienteSubir = false; subir(); } });
 async function enviarCasa(d) { await setDoc(HOGAR(), { envios: { [d.persona]: d } }, { merge: true }); }
 async function autoCasa() {
   try {
@@ -99,18 +156,22 @@ window.Nube = {
 
 function aplicarDatos(d, primera, pendiente) {
   if (pendiente || !d.data) { if (!d.data && primera) subir(); return; }
-  const localTs = +localStorage.getItem(TSK) || 0;
-  if (primera && !localTs && APP.tieneDatos()) {
-    if (!confirm("Este aparato ya tiene datos y tu cuenta también.\n\nAceptar = usar los de la cuenta.\nCancelar = subir los de este aparato y reemplazar los de la cuenta.")) { subir(); return; }
-  } else if (d.ts <= localTs) { if (primera && d.ts < localTs) subir(); return; }
-  try { APP.set(JSON.parse(d.data)); localStorage.setItem(TSK, String(d.ts)); } catch (e) { console.warn(e); }
+  const b = base(), localTs = +localStorage.getItem(TSK) || 0;
+  if (primera && !b && APP.tieneDatos()) {
+    if (JSON.stringify(APP.get()) === d.data) { setBase(d.ts); return; }
+    copiaLocal("Lo que había en este aparato antes de conectarlo a la cuenta");
+    if (!confirm("Este aparato ya tiene datos y tu cuenta también.\n\nAceptar = usar los de la cuenta (lo de este aparato queda en 🕘 Copias).\nCancelar = subir los de este aparato (lo de la cuenta queda en 🕘 Copias).")) { setBase(d.ts); subir(); return; }
+  } else if (d.ts <= b) { if (primera && localTs > b) subir(); return; }
+  else if (localTs > b && JSON.stringify(APP.get()) !== d.data) copiaLocal("Mis cambios en este aparato (otro aparato había guardado algo más nuevo)");
+  else copiaLocal("Antes de traer los cambios de otro aparato");
+  try { APP.set(JSON.parse(d.data)); setBase(d.ts); } catch (e) { console.warn(e); }
 }
 function revisarEnvios(d) {
   const env = d.envios || {}, S = APP.get(); S.envAplicados = S.envAplicados || {};
   const llegaron = [];
   for (const P of ["L", "A"]) {
     const e = env[P]; if (!e || !e.enviado || (S.envAplicados[P] && S.envAplicados[P] >= e.enviado)) continue;
-    try { llegaron.push(APP.aplicarEnvio(e)); } catch (x) { llegaron.push("⚠️ " + x.message); }
+    try { llegaron.push(APP.aplicarEnvio(e)); } catch (x) { continue; } // p. ej. el mes aún no existe en el Hogar: se aplica cuando exista
     S.envAplicados[P] = e.enviado;
   }
   if (llegaron.length) { window.Nube.push(); toast("📬 Llegó a la casa: " + llegaron.join(" · ")); }
@@ -120,7 +181,7 @@ function escuchar(r) {
   unsub = onSnapshot(ref, s => {
     listo = true;
     if (!s.exists()) { if (primera) subir(); primera = false; estado("☁️ Guardado"); return; }
-    const d = s.data();
+    const d = s.data(); ultimo = d;
     aplicarDatos(d, primera, s.metadata.hasPendingWrites);
     if (APP.kind === "hogar") revisarEnvios(d);
     primera = false; if (!s.metadata.hasPendingWrites) estado("☁️ Guardado");
