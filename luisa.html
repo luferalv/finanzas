@@ -421,7 +421,7 @@ function gastos(k,m,c,dis){
       return `<div class="item"><div class="line1"><input class="txt" data-cat="${x.id}" value="${esc(x.nombre)}" ${dis||x.key?"disabled":""}>
        <input class="txt" type="number" inputmode="numeric" min="1" max="31" placeholder="Día" data-cdia="${x.id}" value="${x.dia||""}" style="width:56px;text-align:center" ${dis?"disabled":""} aria-label="Día de pago" title="Día del mes en que se paga">
        ${x.key==="ahorro"?`<span class="auto">${pausa(k).ahorro?"⏸️ en pausa este mes":S.cfg.ahorroPct+"% automático"}</span><b>${fmt(plan)}</b>${dis?"":`<button class="btn small ghost" data-pausa="ahorro">${pausa(k).ahorro?"Volver a ahorrar":"Este mes no ahorro"}</button>`}`:`<span style="font-size:12px;color:var(--muted)">Planeado</span>${mi("c:"+x.id+":plan",x.plan,dis)}`}
-       ${dis||x.key?"":`<button class="btn x" data-delcat="${x.id}">✕</button>`}</div>
+       ${dis?"":`<button class="btn x" data-mv="${x.id}:-1" title="Subir" aria-label="Subir">▲</button><button class="btn x" data-mv="${x.id}:1" title="Bajar" aria-label="Bajar">▼</button>`}${dis||x.key?"":`<button class="btn x" data-delcat="${x.id}">✕</button>`}</div>
        <div class="split"><label>1ª quincena${mi("c:"+x.id+":r1",x.r1,dis)}</label><label>2ª quincena${mi("c:"+x.id+":r2",x.r2,dis)}</label></div>
        ${plan?`<div class="meta"><span class="${cl(plan-r)}">${r>plan?"Te pasaste "+fmt(r-plan):"Disponible "+fmt(plan-r)}</span>${x.key==="casa"?"<span>Lo que te toca lo dice la App Hogar</span>":""}${qDe(x)?`<span>Sale del pago del ${qDe(x)===1?"15":"30"}</span>`:""}</div>`:""}</div>`;}).join("");
     return `<div class="group ${T[1]}"><div class="gh"><b>${T[0]}</b><span class="gt">${fmt(c.t[tipo].real)} de ${fmt(c.t[tipo].plan)}</span></div><div class="item" style="font-size:12px;color:var(--muted);padding:6px 12px">${T[2]}${c.ref?" · planeado "+pct(c.t[tipo].plan/c.ref)+" de tu ingreso":""}</div>${extra}${rows}
@@ -705,6 +705,8 @@ function bind(){
   Q("select[data-cfg]",e=>{S.cfg[e.dataset.cfg]=+e.value;up();},"change");
   Q("select[data-arl]",e=>{const n=+e.value;M().arl=n;S.cfg.arlNivel=n;save();render();},"change");
   Q("input[data-cfgck]",e=>{S.cfg[e.dataset.cfgck]=e.checked;up();},"change");
+  Q("[data-mv]",e=>{const[id,d]=e.dataset.mv.split(":"),cs=M().cats,i=cs.findIndex(x=>x.id===id);if(i<0)return;
+    let j=i+(+d);while(j>=0&&j<cs.length&&cs[j].tipo!==cs[i].tipo)j+=(+d);if(j<0||j>=cs.length)return;[cs[i],cs[j]]=[cs[j],cs[i]];up();});
   Q("[data-delcat]",e=>{if(confirm("¿Quitar este gasto del presupuesto?")){const m=M();m.cats=m.cats.filter(x=>x.id!==e.dataset.delcat);up();}});
   Q("[data-cdia]",e=>{const x=M().cats.find(y=>y.id===e.dataset.cdia),d=Math.round(+e.value)||0;x.dia=d>=1&&d<=31?d:0;save();render();},"change");
   Q("[data-dcuota]",e=>{const d=S.deudas.find(x=>x.id===e.dataset.dcuota);d.cuotas=d.cuotas||{};d.cuotas[S.actual]=parse(e.value);save();render();},"change");
