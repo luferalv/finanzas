@@ -721,7 +721,7 @@ function bind(){
   Q("[data-deltr]",e=>{const t=(S.traslados||[]).find(x=>x.id===e.dataset.deltr);if(!t||!confirm("¿Deshacer este paso de plata?"))return;
     const de=S.cuentas.find(x=>x.id===t.de),pa=S.cuentas.find(x=>x.id===t.a);if(de)de.saldo+=t.monto+(t.costo||0);if(pa)pa.saldo-=t.monto;S.traslados=S.traslados.filter(x=>x!==t);save();render();});
   Q("[data-addcat]",e=>{const n=prompt("Nombre del gasto:");if(n){M().cats.push({id:uid(),tipo:e.dataset.addcat,nombre:n,plan:0,r1:0,r2:0,key:""});up();}});
-  Q("[data-deling]",e=>{if(confirm("¿Borrar este pago?")){const m=M();m.ingresos=m.ingresos.filter(x=>x.id!==e.dataset.deling);up();}});
+  Q("[data-deling]",e=>{if(confirm("¿Borrar este pago?")){const m=M(),i=m.ingresos.find(x=>x.id===e.dataset.deling);if(i&&i.sumoCta){const ct=S.cuentas.find(c=>c.id===i.cuentaId);if(ct)ct.saldo-=i.monto;}m.ingresos=m.ingresos.filter(x=>x!==i);up();}});
   Q("[data-deldeu]",e=>{if(confirm("¿Quitar esta deuda y sus abonos?")){S.deudas=S.deudas.filter(x=>x.id!==e.dataset.deldeu);S.abonos=S.abonos.filter(a=>a.deudaId!==e.dataset.deldeu);up();}});
   Q("[data-delab]",e=>{S.abonos=S.abonos.filter(x=>x.id!==e.dataset.delab);up();});
   Q("[data-delmov]",e=>{if(confirm("¿Borrar este movimiento?")){S.mov=S.mov.filter(x=>x.id!==e.dataset.delmov);up();}});
@@ -766,7 +766,8 @@ function act(a){
     if(clase==="prestamo"){const quien=val("inConcepto").trim()||prompt("¿Quién te prestó?")||"Alguien";S.deudas.push({id:uid(),nombre:"Préstamo de "+quien,saldoIni:monto,tasa:0,cuota:0});alert("Listo: se creó la deuda \"Préstamo de "+quien+"\" en la pestaña Deudas. Ponle el interés y la cuota si tiene.");}
     if(clase==="empr"&&!S.empr.find(x=>x.id===val("inEmpr"))){alert("Elige el emprendimiento.");return;}
     const presu=["regalo","prestamo"].includes(clase)&&document.getElementById("inPresu")&&document.getElementById("inPresu").checked;
-    m.ingresos.push({id:uid(),clase,presu:presu||undefined,emprId:clase==="empr"?val("inEmpr"):undefined,concepto:val("inConcepto")||(clase==="empr"?(S.empr.find(x=>x.id===val("inEmpr"))||{}).nombre:""),monto,fecha:val("inFecha")||fechaDef(k),quien:val("inQuien"),cuentaId:val("inCuenta"),cuenta:((S.cuentas.find(c=>c.id===val("inCuenta"))||{}).nombre||""),ret:parse(val("inRet"))});}
+    const ctaIn=S.cuentas.find(c=>c.id===val("inCuenta"));if(ctaIn&&clase!=="traslado")ctaIn.saldo+=monto;
+    m.ingresos.push({id:uid(),clase,sumoCta:ctaIn&&clase!=="traslado"?true:undefined,presu:presu||undefined,emprId:clase==="empr"?val("inEmpr"):undefined,concepto:val("inConcepto")||(clase==="empr"?(S.empr.find(x=>x.id===val("inEmpr"))||{}).nombre:""),monto,fecha:val("inFecha")||fechaDef(k),quien:val("inQuien"),cuentaId:val("inCuenta"),cuenta:((S.cuentas.find(c=>c.id===val("inCuenta"))||{}).nombre||""),ret:parse(val("inRet"))});}
   else if(a==="addGasto"){const monto=parse(val("gMonto"));if(!monto){alert("Escribe cuánto.");return;}const c=m.cats.find(x=>x.id===val("gCat"));const f=val("gFecha")||fechaDef(k);
     if(f.slice(0,7)!==k){alert("Esa fecha no es de "+nombreMes(k)+".");return;}
     let pago=val("gPago");if(pago==="__tc"){const n=(prompt("¿Qué tarjeta? (ej. Tarjeta Falabella)")||"").trim();if(!n)return;const d={id:uid(),nombre:n,saldoIni:0,tasa:0,cuota:0,tc:true};S.deudas.push(d);pago=d.id;}
@@ -793,7 +794,7 @@ function act(a){
   else if(a==="emprDian"){S.cfg.emprDian=S.cfg.emprDian===false;}
   else if(a==="addEmprMov"){const e=S.empr.find(x=>x.id===val("emEmpr"));const monto=parse(val("emMonto"));if(!e){alert("Elige el emprendimiento.");return;}if(!monto){alert("Escribe el monto.");return;}
     const tipo=val("emTipo"),f=val("emFecha")||fechaDef(k),nota=val("emNota");
-    if(tipo==="entra"){m.ingresos.push({id:uid(),clase:"empr",emprId:e.id,concepto:nota||e.nombre,monto,fecha:f,quien:"",cuentaId:val("emCuenta"),cuenta:((S.cuentas.find(c=>c.id===val("emCuenta"))||{}).nombre||""),ret:0});}
+    if(tipo==="entra"){const ce=S.cuentas.find(c=>c.id===val("emCuenta"));if(ce)ce.saldo+=monto;m.ingresos.push({id:uid(),sumoCta:ce?true:undefined,clase:"empr",emprId:e.id,concepto:nota||e.nombre,monto,fecha:f,quien:"",cuentaId:val("emCuenta"),cuenta:((S.cuentas.find(c=>c.id===val("emCuenta"))||{}).nombre||""),ret:0});}
     else{S.emprMov.push({id:uid(),emprId:e.id,tipo,monto,fecha:f,nota});
       if(tipo==="mepague"){m.ingresos.push({id:uid(),clase:"trabajo",concepto:"Pago de "+e.nombre,monto,fecha:f,quien:e.nombre,cuentaId:"",cuenta:"",ret:0});}}}
   else if(a==="addEmpr"){nuevoEmpr(null);return;}
