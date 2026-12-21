@@ -214,7 +214,7 @@ function diasEn(ct,per){const ini=ct.inicio||"",fin=ct.fin||"9999-12-31";
   const d0=per+"-01",d1=per+"-31";if(ini>d1||fin<d0)return 0;
   const a=ini>=d0&&ini.slice(0,7)===per?Math.min(30,+ini.slice(8,10)):1,b=fin<=d1&&fin.slice(0,7)===per?Math.min(30,+fin.slice(8,10)):30;return Math.max(0,b-a+1);}
 function ssContratos(per){const c=S.cfg,sm=c.smmlv;let ibc=0,arl=0;const det=[];
-  contratos().filter(ct=>ct.yo!==false).forEach(ct=>{const d=diasEn(ct,per);if(!d)return;const ib=Math.max(0.4*(ct.valor||0)*d/30,sm*d/30);ibc+=ib;
+  contratos().filter(ct=>ct.yo!==false).forEach(ct=>{const d=diasEn(ct,per);if(!d)return;const ib=ct.min?sm*d/30:Math.max(0.4*(ct.valor||0)*d/30,sm*d/30);ibc+=ib;
     const niv=+ct.arl||0,ar=niv>0&&niv<4?ib*ARL_T[niv]/100:0;arl+=ar;det.push({ct,d,ib,ar});});
   if(ibc>25*sm){const f=25*sm/ibc;ibc*=f;arl*=f;}
   const salud=ibc*0.125,pension=ibc*0.16,fsp=ibc>=4*sm?ibc*0.01:0;return{ibc,salud,pension,arl,fsp,total:salud+pension+arl+fsp,det,per};}
@@ -307,7 +307,8 @@ const ssBaseUI=(k,dis)=>{const m=S.meses[k],b=m.ssBase||{},md=(b.modo==="trabaja
 const ctDet=r=>r.det.map(x=>`<div class="row"><span><small>${esc(x.ct.nombre)}: ${x.d} días · IBC ${fmt(x.ib)}${x.ar?" · ARL "+fmt(x.ar):""}</small></span></div>`).join("");
 const contratosUI=(k,dis)=>{const per=antMes(k),r=ssContratos(per),rk=ssContratos(k);
   return `${contratos().map(ct=>`<div class="fondo" style="margin-top:8px"><div class="t1"><input class="txt" data-ctn="${ct.id}" value="${esc(ct.nombre)}" style="font-weight:700;max-width:240px" ${dis?"disabled":""} aria-label="Nombre del contrato">${dis?"":`<button class="btn x" data-ctdel="${ct.id}">✕</button>`}</div>
-     <div class="row"><span>Valor mensual del contrato</span><input class="money" inputmode="numeric" data-ctv="${ct.id}" value="$${miles(ct.valor||0)}" ${dis?"disabled":""}></div>
+     <div class="row"><span>Calcular con</span><select class="txt" data-ctm="${ct.id}" style="width:auto;padding:4px 6px;font-size:13px" ${dis?"disabled":""}><option value="" ${ct.min?"":"selected"}>El valor del contrato</option><option value="1" ${ct.min?"selected":""}>El mínimo (1 salario mínimo)</option></select></div>
+     ${ct.min?"":`<div class="row"><span>Valor mensual del contrato</span><input class="money" inputmode="numeric" data-ctv="${ct.id}" value="$${miles(ct.valor||0)}" ${dis?"disabled":""}></div>`}
      <div class="row"><span>Empieza</span><input class="txt" type="date" data-cti="${ct.id}" value="${esc(ct.inicio||"")}" style="width:auto" ${dis?"disabled":""}></div>
      <div class="row"><span>Termina <small>(vacío si no sabes)</small></span><input class="txt" type="date" data-ctf="${ct.id}" value="${esc(ct.fin||"")}" style="width:auto" ${dis?"disabled":""}></div>
      <div class="row"><span>ARL</span><select class="txt" data-cta="${ct.id}" style="width:auto;padding:4px 6px;font-size:13px" ${dis?"disabled":""}><option value="0" ${!+ct.arl?"selected":""}>No aplica</option>${[1,2,3,4,5].map(n=>`<option value="${n}" ${+ct.arl===n?"selected":""}>Riesgo ${ROM[n]} · ${String(ARL_T[n]).replace(".",",")}%${n>=4?" (la paga el contratante)":""}</option>`).join("")}</select></div>
@@ -769,6 +770,7 @@ function bind(){
   Q("input[data-ctv]",e=>{CT(e.dataset.ctv).valor=parse(e.value);up();},"change");
   Q("input[data-cti]",e=>{CT(e.dataset.cti).inicio=e.value;up();},"change");
   Q("input[data-ctf]",e=>{CT(e.dataset.ctf).fin=e.value;up();},"change");
+  Q("select[data-ctm]",e=>{CT(e.dataset.ctm).min=!!e.value;up();},"change");
   Q("select[data-cta]",e=>{CT(e.dataset.cta).arl=+e.value;up();},"change");
   Q("input[data-cty]",e=>{CT(e.dataset.cty).yo=e.checked;up();},"change");
   Q("[data-ctdel]",e=>{if(!confirm("¿Quitar este contrato?"))return;S.contratos=contratos().filter(x=>x.id!==e.dataset.ctdel);up();});
