@@ -276,7 +276,10 @@ function gastos(k,m,c,dis){
     ${dis?"":`<div class="item"><button class="btn small ghost" data-addg="${gi}">+ Agregar gasto aquí</button></div>`}</div>`;}).join("");
   return `<div class="card"><h2>Gastos de la casa</h2><p class="help">El planeado y el día de pago se escriben una vez y se repiten cada mes. Abajo, cuánto pagó cada uno en cada quincena. Toca un nombre para cambiarlo, ✕ para quitar un gasto y 🗑 para quitar una categoría.</p>
     <div class="row"><span>Planeado</span><b>${fmt(c.plan)}</b></div><div class="row"><span>Pagado</span><b>${fmt(c.real)}</b></div></div>
-    ${html}${dis?"":`<button class="btn" data-act="addgrp">+ Nueva categoría</button>`}`;
+    ${html}${dis?"":`<button class="btn" data-act="addgrp">+ Nueva categoría</button>`}
+    ${dis||Object.keys(S.meses).length<2?"":`<div class="card" style="margin-top:12px"><h3>📋 Traer gastos de otro mes</h3><p class="help">Si los gastos quedaron en el mes equivocado, tráelos aquí. "Copiar planeado" solo copia los valores planeados. "Mover todo" trae lo planeado, lo que pagó cada uno y los aportes, y deja esos pagos en cero en el otro mes. Antes de cambiar nada se guarda una copia (☁️ arriba).</p>
+      <div class="form"><select class="txt" id="cpMes">${Object.keys(S.meses).sort().filter(x=>x!==k).map(x=>`<option value="${x}">${nombreMes(x)}</option>`).join("")}</select>
+      <button class="btn ghost" data-act="cpPlan">Copiar planeado</button><button class="btn ghost" data-act="cpTodo">Mover todo</button></div></div>`}`;
 }
 
 function cimientos(k,m,c,dis){
@@ -365,6 +368,10 @@ function act(a){
   if(a==="reabrir"){if(confirm("¿Reabrir "+nombreMes(k)+" para corregir? Al terminar, ciérralo otra vez.")){m.cerrado=false;save();render();}}
   else if(a==="import")document.getElementById("fileImport").click();
   else if(a==="res")document.getElementById("fileRestore").click();
+  else if(a==="cpPlan"||a==="cpTodo"){const o=S.meses[document.getElementById("cpMes").value];if(!o)return;const todo=a==="cpTodo";if(window.Nube&&window.Nube.copia)window.Nube.copia("Antes de traer gastos de otro mes");
+    if(!confirm(todo?`¿Mover a ${nombreMes(k)} todo lo de ${nombreMes(document.getElementById("cpMes").value)} (planeado, pagos y aportes)?\n\nLo que hay ahora en ${nombreMes(k)} se reemplaza.`:`¿Copiar a ${nombreMes(k)} el planeado de ${nombreMes(document.getElementById("cpMes").value)}?\n\nLos gastos de ${nombreMes(k)} se reemplazan por esos (sin pagos).`))return;
+    m.gastos=o.gastos.map(g=>({...g,id:uid(),Lq1:todo?g.Lq1:0,Lq2:todo?g.Lq2:0,Aq1:todo?g.Aq1:0,Aq2:todo?g.Aq2:0}));
+    if(todo){["L","A"].forEach(p=>{m.fondo[p].q1=o.fondo[p].q1;m.fondo[p].q2=o.fondo[p].q2;o.fondo[p].q1=0;o.fondo[p].q2=0;});o.gastos.forEach(g=>{g.Lq1=g.Lq2=g.Aq1=g.Aq2=0;});}save();render();}
   else if(a==="addgrp"){const n=prompt("Nombre de la categoría nueva (puedes ponerle un emoji):");if(!n)return;const g=prompt("Primer gasto de "+n+":");if(!g)return;m.gastos.push({id:uid(),grupo:n,nombre:g,plan:0,Lq1:0,Lq2:0,Aq1:0,Aq2:0});save();render();}
   else if(a==="addmeta"){const n=prompt("¿Cuál es la meta? (ej. Viaje a la playa)");if(n){m.metas.push({id:uid(),nombre:n,objetivo:0,fecha:"",acum:0,L:0,A:0});save();render();}}
   else if(a==="addmov"){const g=id=>document.getElementById(id).value;const monto=parse(g("mvMonto"));if(!monto){alert("Escribe el monto.");return;}

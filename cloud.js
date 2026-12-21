@@ -151,6 +151,7 @@ async function autoCasa() {
 window.Nube = {
   push() { clearTimeout(timer); timer = setTimeout(subir, 700); },
   conectado: () => !!user,
+  copia: m => copiaLocal(m),
   enviarCasa
 };
 
