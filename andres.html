@@ -254,8 +254,18 @@ function acumFondo(f,hasta){return S.fondoMov.filter(v=>v.fondoId===f.id&&v.fech
 function aportesFondo(f,k){return S.fondoMov.filter(v=>v.fondoId===f.id&&v.tipo==="aporte"&&!v.inicial&&v.fecha.slice(0,7)===k).reduce((s,v)=>s+v.monto,0);}
 function mesesFondo(f,k){if(!f.fecha)return 0;return Math.max(1,mesesEntre(k,f.fecha.slice(0,7)));}
 function cuotaFondo(f,k){if(pausa(k)[f.id])return 0;if(!f.objetivo||!f.fecha)return 0;if(f.fecha.slice(0,7)<k)return 0;const falta=f.objetivo-acumFondo(f,antMes(k));return falta<=0?0:Math.ceil(falta/mesesFondo(f,k)/1000)*1000;}
-// Día 15-29 → pago del 15; día 30-31 y 1-14 → pago del 30 (el de 1-14 es del mes siguiente); sin día → mitad y mitad
-const qDe=x=>{const d=+x.dia||0;return !d?0:(d>=15&&d<=29?1:2);};
+// Días de pago (cfg.diasPago, por defecto 15 y 30). Cada gasto sale del último pago antes de su día.
+// Lado 1 (izquierda) = el pago que cubre el inicio del mes (con 15 y 30 es el del 30); lado 2 = el otro. Sin día → mitad y mitad
+const diasPago=()=>{const d=(S.cfg.diasPago||[15,30]).map(n=>Math.min(31,Math.max(1,+n||1)));return d[0]<=d[1]?d:[d[1],d[0]];};
+const pagoDeDia=d=>{const [a,b]=diasPago();return d>=a&&d<b?a:b;};
+const nomPago=q=>{const [a,b]=diasPago(),i=pagoDeDia(1);return q===1?i:(i===a?b:a);};
+const ladoDia=d=>pagoDeDia(d)===nomPago(1)?1:2;
+const qDe=x=>{const d=+x.dia||0;return !d?0:ladoDia(d);};
+const qFecha=f=>ladoDia(+String(f).slice(8,10)||1);
+const ordDia=d=>((+d-nomPago(1))+31)%31;
+const ventana=q=>{const p=nomPago(q),o=nomPago(3-q),fin=o-1<1?31:o-1;return p===fin?`el ${p}`:`del ${p} al ${fin}`;};
+const diasPagoUI=()=>{const d=diasPago(),op=v=>Array.from({length:31},(_,i)=>`<option ${i+1===v?"selected":""}>${i+1}</option>`).join("");
+  return `<div class="row" style="margin-top:6px"><span>Me pagan los días</span><span><select class="txt" data-dp="0" style="width:auto">${op(d[0])}</select> y <select class="txt" data-dp="1" style="width:auto">${op(d[1])}</select></span></div>`;};
 // Modo ingreso variable: lista de lo que falta por pagar, en orden, y hasta dónde alcanza lo que tengo hoy
 // Lo pagado del mes que sí sale de las cuentas (no lo pagado con tarjeta de crédito)
 function pagadoCaja(k){const c=calc(k);return c.real-S.gmov.filter(g=>g.pago==="tc"&&g.fecha.slice(0,7)===k).reduce((s,g)=>s+g.monto,0);}
@@ -288,7 +298,7 @@ function porPagarCard(k,m,c){
 }
 // Cuánto alcanza cada quincena: lo que entra contra lo que sale de cada pago, en orden (ahorro primero, luego por día)
 function alcanceCard(k,m,c){
-  const nx=nombreMes(sigMes(k)),an=nombreMes(antMes(k)),planDe=x=>x.key==="ahorro"?ahorroDe(k,c.ref):x.plan,ord=d=>+d<15?+d+31:+d;
+  const nx=nombreMes(sigMes(k)),an=nombreMes(antMes(k)),planDe=x=>x.key==="ahorro"?ahorroDe(k,c.ref):x.plan,ord=ordDia;
   const it=m.cats.filter(x=>planDe(x)>0);
   const otros=[[c.ss.total,"Seguridad social"],[c.cuotas,"Cuotas de deudas"],[c.provPlan,"Pagos del año"],[c.metaPlan,"Metas"]].filter(x=>x[0]>0);
   const items=q=>{const con=it.filter(x=>qDe(x)===q).sort((a,b)=>(a.key==="ahorro"?-1:b.key==="ahorro"?1:ord(a.dia)-ord(b.dia))).map(x=>({n:x.nombre,d:x.dia,v:planDe(x)}));
@@ -296,8 +306,8 @@ function alcanceCard(k,m,c){
     const ah=sin.filter(x=>x.n.startsWith(it.find(y=>y.key==="ahorro")?.nombre||"\u0000"));
     return [...ah,...con,...sin.filter(x=>!ah.includes(x)),...otros.map(o=>({n:o[1]+" (mitad)",v:o[0]/2}))];};
   const entra=[0,0];let real=false;
-  m.ingresos.filter(cuenta).forEach(i=>{entra[quincena(i.fecha)-1]+=i.monto;real=true;});
-  (m.esperados||[]).filter(e=>e.seguro).forEach(e=>{if(e.fecha){entra[quincena(e.fecha)-1]+=e.monto;}else{entra[0]+=e.monto/2;entra[1]+=e.monto/2;}real=true;});
+  m.ingresos.filter(cuenta).forEach(i=>{entra[qFecha(i.fecha)-1]+=i.monto;real=true;});
+  (m.esperados||[]).filter(e=>e.seguro).forEach(e=>{if(e.fecha){entra[qFecha(e.fecha)-1]+=e.monto;}else{entra[0]+=e.monto/2;entra[1]+=e.monto/2;}real=true;});
   const est=!real;if(est){entra[0]=c.ref/2;entra[1]=c.ref/2;}
   const corre=(xs,disp)=>{const filas=xs.map(x=>{let t;if(disp>=x.v-1){disp-=x.v;t=`<span class="pos">✓</span>`;}else if(disp>0){t=`<span class="neg">⚠️ alcanza ${fmt(disp)}, faltan ${fmt(x.v-disp)}</span>`;disp=0;}else t=`<span class="neg">✗ no alcanza</span>`;
       return `<div class="row"><span>${esc(x.n)}${x.d?` <small>· día ${x.d}</small>`:""}<br><small>${t}</small></span><b>${fmt(Math.round(x.v))}</b></div>`;}).join("");return filas;};
@@ -308,25 +318,25 @@ function alcanceCard(k,m,c){
     <div class="row"><span>Sale</span><b>${fmt(Math.round(sal))}</b></div>
     <div class="row"><span><b>${queda<0?"Falta":"Queda"}</b></span><b class="${cl(queda)}">${fmt(Math.round(Math.abs(queda)))}</b></div>
     ${txt}<div style="margin-top:6px">${xs.length?corre(xs,disp):`<p class="help" style="margin:4px 0">Nada sale de este pago.</p>`}</div></div>`;
-  const t1=falta1?`<p class="help neg" style="margin:6px 0 0">A este pago le faltan ${fmt(Math.round(falta1))}. Esa plata la debiste guardar de ${an} (de su pago del 30).</p>`:pasa?`<p class="help" style="margin:6px 0 0">Te sobran ${fmt(Math.round(pasa))}: pásalos al pago del 30.</p>`:"";
-  const t2=q2<0?`<p class="help neg" style="margin:6px 0 0">A este pago le faltan ${fmt(Math.round(-q2))}.</p>`:falta1?`<p class="help" style="margin:6px 0 0">Para que en ${nx} no te pase lo mismo, aparta ${fmt(Math.round(Math.min(q2,falta1)))} de este pago para el pago del 15 de ${nx}.${q2<falta1?` No alcanza todo: faltarían ${fmt(Math.round(falta1-q2))}.`:""}</p>`:q2>0?`<p class="help" style="margin:6px 0 0">Te sobran ${fmt(Math.round(q2))} al final del mes.</p>`:"";
+  const t1=falta1?`<p class="help neg" style="margin:6px 0 0">A este pago le faltan ${fmt(Math.round(falta1))}. Esa plata la debiste guardar de ${an}.</p>`:pasa?`<p class="help" style="margin:6px 0 0">Te sobran ${fmt(Math.round(pasa))}: pásalos al pago del ${nomPago(2)}.</p>`:"";
+  const t2=q2<0?`<p class="help neg" style="margin:6px 0 0">A este pago le faltan ${fmt(Math.round(-q2))}.</p>`:falta1?`<p class="help" style="margin:6px 0 0">Para que en ${nx} no te pase lo mismo, aparta ${fmt(Math.round(Math.min(q2,falta1)))} de este pago para el pago del ${nomPago(1)} de ${nx}.${q2<falta1?` No alcanza todo: faltarían ${fmt(Math.round(falta1-q2))}.`:""}</p>`:q2>0?`<p class="help" style="margin:6px 0 0">Te sobran ${fmt(Math.round(q2))} al final del mes.</p>`:"";
   return `<div class="card"><h2>⚖️ ¿Me alcanza cada quincena?</h2>
-    <p class="help">${est?`Aún no anotas ingresos ni esperados seguros de ${nombreMes(k)}, así que uso tu ingreso de referencia partido en dos (${fmt(Math.round(c.ref/2))} cada pago). `:"Uso lo que te entró y lo que esperas seguro, según la fecha (hasta el 15 = pago del 15). "}En cada lado ves en orden qué alcanzas a cubrir: primero el ahorro, luego por día.</p>
-    <div class="grid2">${col("💰 Pago del 15",entra[0],"",i1,s1,entra[0],q1,t1)}${col("💰 Pago del 30",entra[1],pasa?`<div class="row"><span>Viene del pago del 15</span><b>${fmt(Math.round(pasa))}</b></div>`:"",i2,s2,entra[1]+pasa,q2,t2)}</div></div>`;
+    <p class="help">${est?`Aún no anotas ingresos ni esperados seguros de ${nombreMes(k)}, así que uso tu ingreso de referencia partido en dos (${fmt(Math.round(c.ref/2))} cada pago). `:`Uso lo que te entró y lo que esperas seguro, según la fecha (lo que llega ${ventana(1)} es del pago del ${nomPago(1)}; ${ventana(2)}, del pago del ${nomPago(2)}). `}En cada lado ves en orden qué alcanzas a cubrir: primero el ahorro, luego por día.</p>
+    ${ivar(m)?diasPagoUI():""}<div class="grid2">${col("💰 Pago del "+nomPago(1),entra[0],"",i1,s1,entra[0],q1,t1)}${col("💰 Pago del "+nomPago(2),entra[1],pasa?`<div class="row"><span>Viene del pago del ${nomPago(1)}</span><b>${fmt(Math.round(pasa))}</b></div>`:"",i2,s2,entra[1]+pasa,q2,t2)}</div></div>`;
 }
 function quincenasCard(k,m,c){
   if(ivar(m))return porPagarCard(k,m,c)+alcanceCard(k,m,c);
   const nx=nombreMes(sigMes(k)),planDe=x=>x.key==="ahorro"?ahorroDe(k,c.ref):x.plan;
-  const it=m.cats.filter(x=>planDe(x)>0),ord=d=>+d<15?+d+31:+d;
+  const it=m.cats.filter(x=>planDe(x)>0),ord=ordDia;
   let q1=0,q2=0;it.forEach(x=>{const q=qDe(x),v=planDe(x);if(q===1)q1+=v;else if(q===2)q2+=v;else{q1+=v/2;q2+=v/2;}});
   const otros=c.ss.total+c.cuotas+c.provPlan+c.metaPlan;q1+=otros/2;q2+=otros/2;
   const lista=q=>{const xs=it.filter(x=>qDe(x)===q).sort((a,b)=>ord(a.dia)-ord(b.dia));
-    return xs.length?xs.map(x=>`<div class="row"><span>${esc(x.nombre)} <small>· día ${x.dia}${q===2&&+x.dia<15?" de "+nx:""}</small></span><b>${fmt(planDe(x))}</b></div>`).join(""):`<p class="help" style="margin:4px 0">Nada con fecha en esta quincena.</p>`;};
+    return xs.length?xs.map(x=>`<div class="row"><span>${esc(x.nombre)} <small>· día ${x.dia}</small></span><b>${fmt(planDe(x))}</b></div>`).join(""):`<p class="help" style="margin:4px 0">Nada con fecha en esta quincena.</p>`;};
   const sin=it.filter(x=>!qDe(x)),sinT=sin.reduce((s,x)=>s+planDe(x),0)+otros;
   return `<div class="card"><h2>📅 Qué sale de cada pago</h2>
-    <p class="help">Ponle a cada gasto su día de pago (abajo, junto al planeado). Lo que vence del 15 al 29 sale del pago del 15. Lo que vence del 30 al 14 sale del pago del 30, así lo de principios de ${nx} ya queda apartado. Lo que no tiene día se reparte mitad y mitad.</p>
-    <div class="grid2"><div class="stat"><div class="lbl">💰 Pago del 15</div><div class="val">${fmt(Math.round(q1/1000)*1000)}</div>${lista(1)}</div>
-    <div class="stat"><div class="lbl">💰 Pago del 30</div><div class="val">${fmt(Math.round(q2/1000)*1000)}</div>${lista(2)}</div></div>
+    <p class="help">Ponle a cada gasto su día de pago (abajo, junto al planeado). Lo que vence ${ventana(1)} sale del pago del ${nomPago(1)}. Lo que vence ${ventana(2)} sale del pago del ${nomPago(2)}. Lo que no tiene día se reparte mitad y mitad.</p>${diasPagoUI()}
+    <div class="grid2"><div class="stat"><div class="lbl">💰 Pago del ${nomPago(1)}</div><div class="val">${fmt(Math.round(q1/1000)*1000)}</div>${lista(1)}</div>
+    <div class="stat"><div class="lbl">💰 Pago del ${nomPago(2)}</div><div class="val">${fmt(Math.round(q2/1000)*1000)}</div>${lista(2)}</div></div>
     <div class="switch" data-act="ingVar" style="margin-top:8px;padding:8px 12px"><small>En ${nombreMes(k)} me pagan por quincenas (toca si este mes es variable)</small><div class="tg"></div></div>
     ${sinT?`<p class="help" style="margin:8px 0 0">Mitad y mitad (${fmt(sinT)}): ${[...sin.map(x=>esc(x.nombre)),c.ss.total?"seguridad social":"",c.cuotas?"cuotas de deudas":"",c.provPlan?"Pagos del año":"",c.metaPlan?"metas":""].filter(Boolean).join(", ")}.</p>`:""}</div>`+alcanceCard(k,m,c);
 }
@@ -523,7 +533,7 @@ function gastos(k,m,c,dis){
        ${x.key==="ahorro"?`<span class="auto">${pausa(k).ahorro?"⏸️ en pausa este mes":S.cfg.ahorroPct+"% automático"}</span><b>${fmt(plan)}</b>${dis?"":`<button class="btn small ghost" data-pausa="ahorro">${pausa(k).ahorro?"Volver a ahorrar":"Este mes no ahorro"}</button>`}`:`<span style="font-size:12px;color:var(--muted)">Planeado</span>${mi("c:"+x.id+":plan",x.plan,dis)}`}
        ${dis?"":`<button class="btn x" data-mv="${x.id}:-1" title="Subir" aria-label="Subir">▲</button><button class="btn x" data-mv="${x.id}:1" title="Bajar" aria-label="Bajar">▼</button>`}${dis||x.key?"":`<button class="btn x" data-delcat="${x.id}">✕</button>`}</div>
        <div class="split"><label>1ª quincena${mi("c:"+x.id+":r1",x.r1,dis)}</label><label>2ª quincena${mi("c:"+x.id+":r2",x.r2,dis)}</label></div>
-       ${plan?`<div class="meta"><span class="${cl(plan-r)}">${r>plan?"Te pasaste "+fmt(r-plan):(x.bolsillo?"🫙 En el bolsillo queda ":"Disponible ")+fmt(plan-r)}</span>${x.key==="casa"?"<span>Lo que te toca lo dice la App Hogar</span>":""}${qDe(x)?`<span>Sale del pago del ${qDe(x)===1?"15":"30"}</span>`:""}</div>`:""}
+       ${plan?`<div class="meta"><span class="${cl(plan-r)}">${r>plan?"Te pasaste "+fmt(r-plan):(x.bolsillo?"🫙 En el bolsillo queda ":"Disponible ")+fmt(plan-r)}</span>${x.key==="casa"?"<span>Lo que te toca lo dice la App Hogar</span>":""}${qDe(x)?`<span>Sale del pago del ${nomPago(qDe(x))}</span>`:""}</div>`:""}
        ${x.key==="ahorro"||dis?"":`<label style="font-size:12px;color:var(--muted);display:inline-block;margin-top:4px"><input type="checkbox" data-bol="${x.id}" ${x.bolsillo?"checked":""}> 🫙 Lo tengo apartado en un bolsillo</label>`}
        ${movsCat(x,k,dis)}</div>`;}).join("");
     return `<div class="group ${T[1]}"><div class="gh"><b>${T[0]}</b><span class="gt">${fmt(c.t[tipo].real)} de ${fmt(c.t[tipo].plan)}</span></div><div class="item" style="font-size:12px;color:var(--muted);padding:6px 12px">${T[2]}${c.ref?" · planeado "+pct(c.t[tipo].plan/c.ref)+" de tu ingreso":""}</div>${extra}${rows}
@@ -806,6 +816,7 @@ function bind(){
   Q("input[data-bien]",e=>{S.bienes.find(x=>x.id===e.dataset.bien).nombre=e.value;save();},"change");
   Q("select[data-anio]",e=>{S.anioVer=e.value;up();},"change");
   Q("select[data-cfg]",e=>{S.cfg[e.dataset.cfg]=+e.value;up();},"change");
+  Q("select[data-dp]",e=>{const d=diasPago();d[+e.dataset.dp]=+e.value;S.cfg.diasPago=d;up();},"change");
   Q("select[data-arl]",e=>{const n=+e.value;M().arl=n;S.cfg.arlNivel=n;save();render();},"change");
   Q("input[data-cfgck]",e=>{S.cfg[e.dataset.cfgck]=e.checked;up();},"change");
   Q("[data-mv]",e=>{const[id,d]=e.dataset.mv.split(":"),cs=M().cats,i=cs.findIndex(x=>x.id===id);if(i<0)return;
