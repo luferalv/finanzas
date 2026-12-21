@@ -258,9 +258,20 @@ function persona(p,m,c,dis){
    <div class="row"><span><b>Le queda en el fondo</b></span><b class="${cl(fin)}" style="font-size:18px">${fmt(fin)}</b></div>
    <div class="row"><span>Aportó vs lo que le tocaba</span><b class="${cl(pues-toca)}">${fmt(pues-toca)}</b></div></div>`;
 }
+function contraste(c){
+  const fila=p=>{const toca=p==="L"?c.tocaL:c.tocaA,pues=p==="L"?c.puesL:c.puesA,pago=p==="L"?c.uL:c.uA,dif=pues-toca;
+    return `<div class="stat ${p}" style="margin-top:8px"><div class="lbl t${p}">${NOM[p]} · le toca ${pct(p==="L"?c.pL:c.pA)}</div>
+      <div class="row"><span>Le tocaba poner</span><b>${fmt(toca)}</b></div>
+      <div class="row"><span>Aportó (1ª + 2ª quincena)</span><b>${fmt(pues)}</b></div>
+      <div class="row"><span>Pagó directo en gastos</span><b>${fmt(pago)}</b></div>
+      <div class="row"><span><b>${dif>=0?"Puso de más":"Le falta poner"}</b></span><b class="${dif>=0?"pos":"neg"}" style="font-size:17px">${fmt(Math.abs(dif))}</b></div></div>`;};
+  return `<div class="card"><h2>⚖️ Lo que le tocaba a cada uno vs lo que puso</h2><p class="help">Le toca según su % del ingreso. "Aportó" es lo que metió a la plata de la casa en cada quincena (pestaña Ingresos). "Pagó directo" es lo que salió de su lado para gastos de la casa.</p>
+    <div class="grid2">${fila("L")}${fila("A")}</div></div>`;
+}
 function ingresos(k,m,c,dis){
   return `<div class="card"><h2>Aportes al hogar</h2><p class="help">El % de cada uno sale de su ingreso. Lo que sobra en el fondo pasa solo al mes siguiente cuando cierras el mes.</p>
     ${dis?"":`<button class="btn ghost" data-act="import">📥 Cargar archivo (si te llegó como archivo)</button>`}</div>
+    ${contraste(c)}
     <div class="grid2">${persona("L",m,c,dis)}${persona("A",m,c,dis)}</div>`;
 }
 
@@ -276,6 +287,7 @@ function gastos(k,m,c,dis){
     ${dis?"":`<div class="item"><button class="btn small ghost" data-addg="${gi}">+ Agregar gasto aquí</button></div>`}</div>`;}).join("");
   return `<div class="card"><h2>Gastos de la casa</h2><p class="help">El planeado y el día de pago se escriben una vez y se repiten cada mes. Abajo, cuánto pagó cada uno en cada quincena. Toca un nombre para cambiarlo, ✕ para quitar un gasto y 🗑 para quitar una categoría.</p>
     <div class="row"><span>Planeado</span><b>${fmt(c.plan)}</b></div><div class="row"><span>Pagado</span><b>${fmt(c.real)}</b></div></div>
+    ${contraste(c)}
     ${html}${dis?"":`<button class="btn" data-act="addgrp">+ Nueva categoría</button>`}
     ${dis||Object.keys(S.meses).length<2?"":`<div class="card" style="margin-top:12px"><h3>📋 Traer gastos de otro mes</h3><p class="help">Si los gastos quedaron en el mes equivocado, tráelos aquí. "Copiar planeado" solo copia los valores planeados. "Mover todo" trae lo planeado, lo que pagó cada uno y los aportes, y deja esos pagos en cero en el otro mes. Antes de cambiar nada se guarda una copia (☁️ arriba).</p>
       <div class="form"><select class="txt" id="cpMes">${Object.keys(S.meses).sort().filter(x=>x!==k).map(x=>`<option value="${x}">${nombreMes(x)}</option>`).join("")}</select>
