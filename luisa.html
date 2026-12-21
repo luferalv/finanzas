@@ -207,6 +207,17 @@ const arlAyuda=`<p class="help" style="margin:4px 0 0">El riesgo depende de la a
 function segSocial(ing,niv){const c=S.cfg;niv=niv==null?1:niv;if(ing<=0)return{ibc:0,salud:0,pension:0,arl:0,fsp:0,total:0};
   const ibc=Math.min(25*c.smmlv,Math.max(c.smmlv,ing*0.4));const salud=ibc*0.125,pension=ibc*0.16,arl=c.arl&&niv>0&&niv<4?ibc*ARL_T[niv]/100:0,fsp=ibc>=4*c.smmlv?ibc*0.01:0;
   return{ibc,salud,pension,arl,fsp,total:salud+pension+arl+fsp};}
+// Contratos de prestación de servicios: IBC = 40% del valor mensual, proporcional a los días del mes (mes de 30 días),
+// nunca menos de 1 salario mínimo proporcional a esos días; tope 25 salarios. ARL según el riesgo de cada contrato (IV y V la paga el contratante).
+const contratos=()=>S.contratos||(S.contratos=[]);
+function diasEn(ct,per){const ini=ct.inicio||"",fin=ct.fin||"9999-12-31";
+  const d0=per+"-01",d1=per+"-31";if(ini>d1||fin<d0)return 0;
+  const a=ini>=d0&&ini.slice(0,7)===per?Math.min(30,+ini.slice(8,10)):1,b=fin<=d1&&fin.slice(0,7)===per?Math.min(30,+fin.slice(8,10)):30;return Math.max(0,b-a+1);}
+function ssContratos(per){const c=S.cfg,sm=c.smmlv;let ibc=0,arl=0;const det=[];
+  contratos().filter(ct=>ct.yo!==false).forEach(ct=>{const d=diasEn(ct,per);if(!d)return;const ib=Math.max(0.4*(ct.valor||0)*d/30,sm*d/30);ibc+=ib;
+    const niv=+ct.arl||0,ar=niv>0&&niv<4?ib*ARL_T[niv]/100:0;arl+=ar;det.push({ct,d,ib,ar});});
+  if(ibc>25*sm){const f=25*sm/ibc;ibc*=f;arl*=f;}
+  const salud=ibc*0.125,pension=ibc*0.16,fsp=ibc>=4*sm?ibc*0.01:0;return{ibc,salud,pension,arl,fsp,total:salud+pension+arl+fsp,det,per};}
 function saldoDeuda(d,hasta){const h=hasta||"9999-12";return d.saldoIni+S.cargos.filter(c=>c.deudaId===d.id&&c.fecha.slice(0,7)<=h).reduce((s,c)=>s+c.monto,0)-S.abonos.filter(a=>a.deudaId===d.id&&a.fecha.slice(0,7)<=h).reduce((s,a)=>s+a.monto,0);}
 // Lo que se abona para cubrir compras ya anotadas como gasto no se cuenta otra vez.
 function abonosMes(k,q){return S.abonos.filter(a=>a.fecha.slice(0,7)===k&&(!q||quincena(a.fecha)===q)).reduce((s,a)=>s+a.monto-(a.cubre||0),0);}
@@ -288,16 +299,28 @@ const ssBaseUI=(k,dis)=>{const m=S.meses[k],b=m.ssBase||{},md=(b.modo==="trabaja
     <li><b>Lo que me pagaron este mes:</b> toma lo que registraste como ingreso de trabajo en ${nombreMes(k)}. Sirve si te pagan el mismo mes que trabajas.</li>
     
     <li><b>Lo que trabajé el mes pasado (mes vencido):</b> lo que pagas en ${nombreMes(k)} por lo que trabajaste en ${ant}. Es la forma más fácil de planear, porque es la planilla que de verdad sale de tu plata este mes.</li>
+    <li><b>Mis contratos:</b> anotas cada contrato con su valor mensual y sus fechas. La app calcula el 40% proporcional a los días que trabajaste en el mes (mínimo un salario mínimo proporcional a esos días) y la ARL según el riesgo de cada uno. Se paga mes vencido: en ${nombreMes(k)} pagas la planilla de ${ant}.</li>
     <li><b>El mínimo:</b> pagas sobre 1 salario mínimo. Sirve para no perder la cobertura cuando no tienes contrato o no sabes cuánto te van a pagar.</li></ul></div>
    <div class="row"><span>Se calcula sobre</span><select class="txt" data-ssmodo="1" style="width:auto;padding:4px 6px;font-size:13px" ${dis?"disabled":""}>
-    <option value="cobrado" ${md==="cobrado"?"selected":""}>Lo que me pagaron este mes</option><option value="anterior" ${md==="anterior"?"selected":""}>Lo que trabajé el mes pasado (mes vencido)</option><option value="minimo" ${md==="minimo"?"selected":""}>El mínimo (1 salario mínimo)</option></select></div>
-   ${md==="anterior"?lista():""}`;};
+    <option value="cobrado" ${md==="cobrado"?"selected":""}>Lo que me pagaron este mes</option><option value="anterior" ${md==="anterior"?"selected":""}>Lo que trabajé el mes pasado (mes vencido)</option><option value="minimo" ${md==="minimo"?"selected":""}>El mínimo (1 salario mínimo)</option><option value="contratos" ${md==="contratos"?"selected":""}>Mis contratos (proporcional a los días)</option></select></div>
+   ${md==="anterior"?lista():""}${md==="contratos"?contratosUI(k,dis):""}`;};
+const ctDet=r=>r.det.map(x=>`<div class="row"><span><small>${esc(x.ct.nombre)}: ${x.d} días · IBC ${fmt(x.ib)}${x.ar?" · ARL "+fmt(x.ar):""}</small></span></div>`).join("");
+const contratosUI=(k,dis)=>{const per=antMes(k),r=ssContratos(per),rk=ssContratos(k);
+  return `${contratos().map(ct=>`<div class="fondo" style="margin-top:8px"><div class="t1"><input class="txt" data-ctn="${ct.id}" value="${esc(ct.nombre)}" style="font-weight:700;max-width:240px" ${dis?"disabled":""} aria-label="Nombre del contrato">${dis?"":`<button class="btn x" data-ctdel="${ct.id}">✕</button>`}</div>
+     <div class="row"><span>Valor mensual del contrato</span><input class="money" inputmode="numeric" data-ctv="${ct.id}" value="$${miles(ct.valor||0)}" ${dis?"disabled":""}></div>
+     <div class="row"><span>Empieza</span><input class="txt" type="date" data-cti="${ct.id}" value="${esc(ct.inicio||"")}" style="width:auto" ${dis?"disabled":""}></div>
+     <div class="row"><span>Termina <small>(vacío si no sabes)</small></span><input class="txt" type="date" data-ctf="${ct.id}" value="${esc(ct.fin||"")}" style="width:auto" ${dis?"disabled":""}></div>
+     <div class="row"><span>ARL</span><select class="txt" data-cta="${ct.id}" style="width:auto;padding:4px 6px;font-size:13px" ${dis?"disabled":""}><option value="0" ${!+ct.arl?"selected":""}>No aplica</option>${[1,2,3,4,5].map(n=>`<option value="${n}" ${+ct.arl===n?"selected":""}>Riesgo ${ROM[n]} · ${String(ARL_T[n]).replace(".",",")}%${n>=4?" (la paga el contratante)":""}</option>`).join("")}</select></div>
+     <label style="font-size:13px"><input type="checkbox" data-cty="${ct.id}" ${ct.yo!==false?"checked":""} ${dis?"disabled":""}> Yo pago la seguridad social de este contrato</label></div>`).join("")}
+   ${dis?"":`<button class="btn small ghost" data-act="addContrato" style="margin-top:6px">+ Agregar contrato</button>`}
+   <div class="row" style="margin-top:8px"><span><b>Planilla de ${nombreMes(per)}</b> <small>(la pagas en ${nombreMes(k)})</small></span><b>${fmt(r.total)}</b></div>${ctDet(r)}
+   ${rk.total?`<div class="row"><span>Planilla de ${nombreMes(k)} <small>(la pagas en ${nombreMes(sigMes(k))})</small></span><b>${fmt(rk.total)}</b></div>${ctDet(rk)}`:""}`;};
 // Ingresos que espero (aún no llegan): "seguro" (fijo, p. ej. el sueldo) cuenta para planear; "probable" solo se muestra
 function esperado(k,seguro){const m=S.meses[k];return ((m&&m.esperados)||[]).filter(e=>!!e.seguro===seguro).reduce((s,e)=>s+e.monto,0);}
 const copiarEsperados=(o,k)=>[...((o.esperados)||[]).filter(e=>e.seguro),...(o.ingresos||[]).filter(i=>i.fijo).map(i=>i.fijo)].map(e=>({...e,id:uid(),fecha:k+"-"+String(Math.min(28,+String(e.fecha).slice(8,10)||15)).padStart(2,"0")}));
 function calc(k){
   const m=S.meses[k],ing=ingMes(k),b3=base3(k),espS=esperado(k,true),espP=esperado(k,false),ref=(ing+espS)||b3;
-  const ssOn=m.ssOn!==false;const ss0=segSocial(baseSS(k,ing,b3),arlNivel(k));const ss=ssOn?ss0:{ibc:0,salud:0,pension:0,arl:0,fsp:0,total:0};
+  const ssOn=m.ssOn!==false;const ss0=((m.ssBase||{}).modo==='contratos')?ssContratos(antMes(k)):segSocial(baseSS(k,ing,b3),arlNivel(k));const ss=ssOn?ss0:{ibc:0,salud:0,pension:0,arl:0,fsp:0,total:0};
   const cuotas=S.deudas.filter(d=>saldoDeuda(d,k)>0).reduce((s,d)=>s+cuotaMes(d,k),0);
   const t={ahorro:{plan:0,real:0},esencial:{plan:0,real:0},estilo:{plan:0,real:0}};
   m.cats.forEach(c=>{const plan=c.key==="ahorro"?ahorroDe(k,ref):c.plan;t[c.tipo].plan+=plan;t[c.tipo].real+=c.r1+c.r2;});
@@ -421,7 +444,7 @@ function gastos(k,m,c,dis){
       extra+=`<div class="item"><div class="line1"><b style="flex:1">Seguridad social</b>${c.ssOn?`<span class="auto">automático</span><b>${fmt(c.ss.total)}</b>`:`<span class="auto">me la pagan</span><b>$0</b>`}</div>
        <div class="switch ${c.ssOn?"on":""}" data-act="ssToggle" style="margin-top:8px;padding:8px 12px"><small>${c.ssOn?"Este mes la pago yo":"Este mes me la paga quien me contrata"}</small><div class="tg"></div></div>
        ${c.ssOn?`<div class="split"><label>Pagado 1ª quincena${mi("ss:r1",m.ss.r1,dis)}</label><label>Pagado 2ª quincena${mi("ss:r2",m.ss.r2,dis)}</label></div>
-       ${ssBaseUI(k,dis)}<div class="row" style="margin-top:6px"><span>ARL este mes</span>${arlSel(k,dis)}</div>
+       ${ssBaseUI(k,dis)}${(m.ssBase||{}).modo==="contratos"?"":`<div class="row" style="margin-top:6px"><span>ARL este mes</span>${arlSel(k,dis)}</div>`}
        <div class="meta"><span>IBC ${fmt(c.ss.ibc)} (40% del ingreso, mínimo 1 salario mínimo)</span><span>ARL ${fmt(c.ss.arl)}${arlNivel(k)>=4?" (la paga quien te contrata)":""}</span></div>`:""}</div>
        <div class="item"><div class="line1"><b style="flex:1">Cuotas de deudas</b><span class="auto">desde Deudas</span><b>${fmt(c.cuotas)}</b></div><div class="meta"><span>Abonado este mes: <b>${fmt(c.abo)}</b>. Se registra en la pestaña Deudas.</span></div></div>`;
       const fp=S.fondos.filter(f=>f.tipo==="prov"&&cuotaFondo(f,k)>0);
@@ -589,7 +612,7 @@ function pro(k,m,c,dis){
    <p class="help">Como independiente pagas sobre el 40% de lo que te entra (IBC), con mínimo 1 salario mínimo y máximo 25.</p>
    ${ssBaseUI(k,m.cerrado)}<div class="row"><span>Ingreso que se toma</span><b>${(m.ssBase||{}).modo==="minimo"?"— (va al mínimo)":fmt(baseSS(k,c.ing,c.b3))}</b></div><div class="row"><span>IBC (40%)</span><b>${fmt(ss.ibc)}</b></div>
    <div class="row"><span>Salud (12,5%)</span><b>${fmt(ss.salud)}</b></div><div class="row"><span>Pensión (16%)</span><b>${fmt(ss.pension)}</b></div>
-   <div class="row"><span>ARL ${arlSel(k,m.cerrado)} <label style="font-size:12px"><input type="checkbox" data-cfgck="arl" ${cfg.arl?"checked":""}> la pago</label></span><b>${fmt(ss.arl)}</b></div>${arlAyuda}
+   <div class="row"><span>ARL ${(m.ssBase||{}).modo==="contratos"?"<small>(según cada contrato)</small>":arlSel(k,m.cerrado)} <label style="font-size:12px"><input type="checkbox" data-cfgck="arl" ${cfg.arl?"checked":""}> la pago</label></span><b>${fmt(ss.arl)}</b></div>${arlAyuda}
    ${ss.fsp?`<div class="row"><span>Fondo de solidaridad (1%)</span><b>${fmt(ss.fsp)}</b></div>`:""}
    <div class="row"><span><b>Total a pagar</b></span><b style="font-size:18px">${fmt(ss.total)}</b></div>
    ${ret?`<div class="row"><span>Retenciones que te hicieron este mes</span><b>${fmt(ret)}</b></div>`:""}</div>
@@ -741,6 +764,14 @@ function bind(){
     const mm=S.meses[f.slice(0,7)]||m;
     mm.ingresos.push({id:uid(),clase:"trabajo",fijo:x.seguro?{concepto:x.concepto,monto:x.monto,fecha:x.fecha,seguro:true}:undefined,concepto:x.concepto||"Pago",monto,fecha:f,quien:"",cuentaId:"",cuenta:"",ret:0});
     m.esperados=m.esperados.filter(y=>y!==x);up();alert("Listo: se anotó en lo que te entró en "+nombreMes(mm===m?S.actual:f.slice(0,7))+", con "+fmt(monto)+" y fecha "+f+".");});
+  const CT=id=>contratos().find(x=>x.id===id);
+  Q("input[data-ctn]",e=>{const c=CT(e.dataset.ctn);c.nombre=e.value.trim()||c.nombre;up();},"change");
+  Q("input[data-ctv]",e=>{CT(e.dataset.ctv).valor=parse(e.value);up();},"change");
+  Q("input[data-cti]",e=>{CT(e.dataset.cti).inicio=e.value;up();},"change");
+  Q("input[data-ctf]",e=>{CT(e.dataset.ctf).fin=e.value;up();},"change");
+  Q("select[data-cta]",e=>{CT(e.dataset.cta).arl=+e.value;up();},"change");
+  Q("input[data-cty]",e=>{CT(e.dataset.cty).yo=e.checked;up();},"change");
+  Q("[data-ctdel]",e=>{if(!confirm("¿Quitar este contrato?"))return;S.contratos=contratos().filter(x=>x.id!==e.dataset.ctdel);up();});
   Q("[data-addcat]",e=>{const n=prompt("Nombre del gasto:");if(n){M().cats.push({id:uid(),tipo:e.dataset.addcat,nombre:n,plan:0,r1:0,r2:0,key:""});up();}});
   Q("[data-deling]",e=>{if(confirm("¿Borrar este pago?")){const m=M(),i=m.ingresos.find(x=>x.id===e.dataset.deling);if(i&&i.sumoCta){const ct=S.cuentas.find(c=>c.id===i.cuentaId);if(ct)ct.saldo-=i.monto;}m.ingresos=m.ingresos.filter(x=>x!==i);up();}});
   Q("[data-deldeu]",e=>{if(confirm("¿Quitar esta deuda y sus abonos?")){S.deudas=S.deudas.filter(x=>x.id!==e.dataset.deldeu);S.abonos=S.abonos.filter(a=>a.deudaId!==e.dataset.deldeu);up();}});
@@ -827,6 +858,7 @@ function act(a){
     de.saldo-=monto+costo;pa.saldo+=monto;(S.traslados=S.traslados||[]).push({id:uid(),de:de.id,a:pa.id,monto,costo,fecha:hoy()});}
 
   else if(a==="addEsp"){const monto=parse(val("esMonto"));if(!monto){alert("Escribe cuánto esperas.");return;}(m.esperados=m.esperados||[]).push({id:uid(),concepto:val("esConcepto"),monto,fecha:val("esFecha")||fechaDef(k),seguro:!!val("esSeguro")});}
+  else if(a==="addContrato"){const n=(prompt("Nombre del contrato (ej. Contrato 1, el cliente o el proyecto):")||"").trim();if(!n)return;contratos().push({id:uid(),nombre:n,valor:0,inicio:fechaDef(k),fin:"",arl:1,yo:true});}
   else if(a==="ingVar"){S.cfg.ingVar=!S.cfg.ingVar;}
   else if(a==="ssToggle"){if(m.cerrado)return;m.ssOn=m.ssOn===false;}
   else if(a==="enviar"){enviar();return;}
