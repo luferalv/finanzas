@@ -239,6 +239,9 @@ const ssPagoUI=(k,m,c)=>{if(!c.ssOn)return "";const dis=m.cerrado,ant=nombreMes(
    <div class="row"><span>Ya pagué</span>${mi("ss:pag",pag,dis)}</div>
    ${dis?"":`<button class="btn small" data-act="ssPagueTodo">✓ Ya la pagué completa</button>`}
    <p class="help" style="margin:6px 0 0">Esto es lo que se suma a tus gastos de ${nombreMes(k)}. En la pestaña Gastos solo se ve, no se edita.</p></div>`;};
+const PAGO={efectivo:"💵 Efectivo",debito:"🏦 Débito",tc:"💳 Tarjeta"};
+const movsCat=(x,k,dis)=>{const ms=S.gmov.filter(g=>(g.catId?g.catId===x.id:g.cat===x.nombre)&&g.fecha.slice(0,7)===k).sort((a,b)=>b.fecha.localeCompare(a.fecha));if(!ms.length)return "";
+  return `<details style="margin-top:4px"><summary style="font-size:12px;color:var(--muted);cursor:pointer">${ms.length} gasto${ms.length>1?"s":""} anotado${ms.length>1?"s":""}</summary>${ms.map(g=>`<div class="mv"><div class="tx"><b>${fmt(g.monto)}${g.det?" · "+esc(g.det):""}</b><small>${esc(g.fecha)} · ${PAGO[g.pago]||""}${g.fe?" · 🧾 factura":""}</small></div>${dis?"":`<button class="btn x" data-delgm="${g.id}" title="Borrar este gasto">✕</button>`}</div>`).join("")}</details>`;};
 function saldoDeuda(d,hasta){const h=hasta||"9999-12";return d.saldoIni+S.cargos.filter(c=>c.deudaId===d.id&&c.fecha.slice(0,7)<=h).reduce((s,c)=>s+c.monto,0)-S.abonos.filter(a=>a.deudaId===d.id&&a.fecha.slice(0,7)<=h).reduce((s,a)=>s+a.monto,0);}
 // Lo que se abona para cubrir compras ya anotadas como gasto no se cuenta otra vez.
 function abonosMes(k,q){return S.abonos.filter(a=>a.fecha.slice(0,7)===k&&(!q||quincena(a.fecha)===q)).reduce((s,a)=>s+a.monto-(a.cubre||0),0);}
@@ -491,12 +494,15 @@ function gastos(k,m,c,dis){
        ${x.key==="ahorro"?`<span class="auto">${pausa(k).ahorro?"⏸️ en pausa este mes":S.cfg.ahorroPct+"% automático"}</span><b>${fmt(plan)}</b>${dis?"":`<button class="btn small ghost" data-pausa="ahorro">${pausa(k).ahorro?"Volver a ahorrar":"Este mes no ahorro"}</button>`}`:`<span style="font-size:12px;color:var(--muted)">Planeado</span>${mi("c:"+x.id+":plan",x.plan,dis)}`}
        ${dis?"":`<button class="btn x" data-mv="${x.id}:-1" title="Subir" aria-label="Subir">▲</button><button class="btn x" data-mv="${x.id}:1" title="Bajar" aria-label="Bajar">▼</button>`}${dis||x.key?"":`<button class="btn x" data-delcat="${x.id}">✕</button>`}</div>
        <div class="split"><label>1ª quincena${mi("c:"+x.id+":r1",x.r1,dis)}</label><label>2ª quincena${mi("c:"+x.id+":r2",x.r2,dis)}</label></div>
-       ${plan?`<div class="meta"><span class="${cl(plan-r)}">${r>plan?"Te pasaste "+fmt(r-plan):"Disponible "+fmt(plan-r)}</span>${x.key==="casa"?"<span>Lo que te toca lo dice la App Hogar</span>":""}${qDe(x)?`<span>Sale del pago del ${qDe(x)===1?"15":"30"}</span>`:""}</div>`:""}</div>`;}).join("");
+       ${plan?`<div class="meta"><span class="${cl(plan-r)}">${r>plan?"Te pasaste "+fmt(r-plan):(x.bolsillo?"🫙 En el bolsillo queda ":"Disponible ")+fmt(plan-r)}</span>${x.key==="casa"?"<span>Lo que te toca lo dice la App Hogar</span>":""}${qDe(x)?`<span>Sale del pago del ${qDe(x)===1?"15":"30"}</span>`:""}</div>`:""}
+       ${x.key==="ahorro"||dis?"":`<label style="font-size:12px;color:var(--muted);display:inline-block;margin-top:4px"><input type="checkbox" data-bol="${x.id}" ${x.bolsillo?"checked":""}> 🫙 Lo tengo apartado en un bolsillo</label>`}
+       ${movsCat(x,k,dis)}</div>`;}).join("");
     return `<div class="group ${T[1]}"><div class="gh"><b>${T[0]}</b><span class="gt">${fmt(c.t[tipo].real)} de ${fmt(c.t[tipo].plan)}</span></div><div class="item" style="font-size:12px;color:var(--muted);padding:6px 12px">${T[2]}${c.ref?" · planeado "+pct(c.t[tipo].plan/c.ref)+" de tu ingreso":""}</div>${extra}${rows}
      ${dis?"":`<div class="item"><button class="btn small ghost" data-addcat="${tipo}">+ Agregar aquí</button></div>`}</div>`;};
   return `${dis?"":`<div class="card"><h2>⚡ Anotar un gasto rápido</h2><div class="form">
     <input class="money" id="gMonto" inputmode="numeric" placeholder="$ ¿Cuánto?">
-    <select class="txt" id="gCat">${m.cats.filter(x=>x.key!=="ahorro").map(x=>`<option value="${x.id}">${esc(x.nombre)}</option>`).join("")}</select>
+    <select class="txt" id="gCat" aria-label="¿De cuál planeado sale?">${m.cats.filter(x=>x.key!=="ahorro").map(x=>`<option value="${x.id}">${x.bolsillo?"🫙 ":""}${esc(x.nombre)}${x.plan?" · queda "+fmt(Math.max(0,x.plan-x.r1-x.r2)):""}</option>`).join("")}${m.cats.some(x=>x.key==="otros"||/^otros/i.test(x.nombre))?"":`<option value="__otro">➕ Otro gasto (no planeado)</option>`}</select>
+    <input class="txt" id="gDet" placeholder="Detalle (opcional, ej. dónde compraste)">
     <input class="txt" id="gFecha" type="date" value="${fechaDef(k)}">
     <select class="txt" id="gPago"><option value="deb">🏦 Pagué con débito o transferencia</option><option value="">💵 Pagué en efectivo</option>${S.deudas.filter(esTC).map(d=>`<option value="${d.id}">💳 Con tarjeta de crédito · ${esc(d.nombre)}</option>`).join("")}<option value="__tc">💳 Con otra tarjeta de crédito…</option></select>
     <label id="gFEL" class="hidden" style="font-size:14px"><input type="checkbox" id="gFE"> 🧾 Pedí factura electrónica a mi nombre</label>
@@ -808,6 +814,11 @@ function bind(){
   Q("[data-ctdel]",e=>{if(!confirm("¿Quitar este contrato?"))return;S.contratos=contratos().filter(x=>x.id!==e.dataset.ctdel);up();});
   Q("select[data-ssplan]",e=>{M().ssPlan=e.value||undefined;up();},"change");
   Q("input[data-ssvp]",e=>{M().ssVencPagada=e.checked||undefined;up();},"change");
+  Q("input[data-bol]",e=>{const x=M().cats.find(y=>y.id===e.dataset.bol);x.bolsillo=e.checked||undefined;up();},"change");
+  Q("[data-delgm]",e=>{const g=S.gmov.find(y=>y.id===e.dataset.delgm);if(!g||!confirm("¿Borrar este gasto de "+fmt(g.monto)+"?"))return;
+    const mm=S.meses[g.fecha.slice(0,7)],x=mm&&mm.cats.find(y=>g.catId?y.id===g.catId:y.nombre===g.cat);if(x){const q="r"+quincena(g.fecha);x[q]=Math.max(0,x[q]-g.monto);}
+    if(g.cargoId){S.cargos=S.cargos.filter(y=>y.id!==g.cargoId);S.dian=S.dian.filter(y=>y.cargoId!==g.cargoId);}
+    S.gmov=S.gmov.filter(y=>y!==g);up();});
   Q("[data-addcat]",e=>{const n=prompt("Nombre del gasto:");if(n){M().cats.push({id:uid(),tipo:e.dataset.addcat,nombre:n,plan:0,r1:0,r2:0,key:""});up();}});
   Q("[data-deling]",e=>{if(confirm("¿Borrar este pago?")){const m=M(),i=m.ingresos.find(x=>x.id===e.dataset.deling);if(i&&i.sumoCta){const ct=S.cuentas.find(c=>c.id===i.cuentaId);if(ct)ct.saldo-=i.monto;}m.ingresos=m.ingresos.filter(x=>x!==i);up();}});
   Q("[data-deldeu]",e=>{if(confirm("¿Quitar esta deuda y sus abonos?")){S.deudas=S.deudas.filter(x=>x.id!==e.dataset.deldeu);S.abonos=S.abonos.filter(a=>a.deudaId!==e.dataset.deldeu);up();}});
@@ -856,13 +867,13 @@ function act(a){
     const presu=["regalo","prestamo"].includes(clase)&&document.getElementById("inPresu")&&document.getElementById("inPresu").checked;
     const ctaIn=S.cuentas.find(c=>c.id===val("inCuenta"));if(ctaIn&&clase!=="traslado")ctaIn.saldo+=monto;
     m.ingresos.push({id:uid(),clase,sumoCta:ctaIn&&clase!=="traslado"?true:undefined,presu:presu||undefined,emprId:clase==="empr"?val("inEmpr"):undefined,concepto:val("inConcepto")||(clase==="empr"?(S.empr.find(x=>x.id===val("inEmpr"))||{}).nombre:""),monto,fecha:val("inFecha")||fechaDef(k),quien:val("inQuien"),cuentaId:val("inCuenta"),cuenta:((S.cuentas.find(c=>c.id===val("inCuenta"))||{}).nombre||""),ret:parse(val("inRet"))});}
-  else if(a==="addGasto"){const monto=parse(val("gMonto"));if(!monto){alert("Escribe cuánto.");return;}const c=m.cats.find(x=>x.id===val("gCat"));const f=val("gFecha")||fechaDef(k);
+  else if(a==="addGasto"){const monto=parse(val("gMonto"));if(!monto){alert("Escribe cuánto.");return;}let c=m.cats.find(x=>x.id===val("gCat"));if(!c){c=m.cats.find(x=>x.key==="otros");if(!c){c={id:uid(),tipo:"estilo",nombre:"Otros gastos (no planeados)",plan:0,r1:0,r2:0,key:"otros"};m.cats.push(c);}}const f=val("gFecha")||fechaDef(k);
     if(f.slice(0,7)!==k){alert("Esa fecha no es de "+nombreMes(k)+".");return;}
     let pago=val("gPago");if(pago==="__tc"){const n=(prompt("¿Qué tarjeta? (ej. Tarjeta Falabella)")||"").trim();if(!n)return;const d={id:uid(),nombre:n,saldoIni:0,tasa:0,cuota:0,tc:true};S.deudas.push(d);pago=d.id;}
     c["r"+quincena(f)]+=monto;const fe=!!(document.getElementById("gFE")&&document.getElementById("gFE").checked);
-    S.gmov.push({id:uid(),cat:c.nombre,monto,fecha:f,pago:pago===""?"efectivo":pago==="deb"?"debito":"tc",fe:pago===""?fe:undefined});
+    const gm={id:uid(),cat:c.nombre,catId:c.id,det:val("gDet").trim()||undefined,monto,fecha:f,pago:pago===""?"efectivo":pago==="deb"?"debito":"tc",fe:pago===""?fe:undefined};S.gmov.push(gm);
     if(pago==="deb")pago="";
-    if(pago){const d=S.deudas.find(x=>x.id===pago),cid=uid();S.cargos.push({id:cid,deudaId:pago,monto,fecha:f,nota:c.nombre});
+    if(pago){const d=S.deudas.find(x=>x.id===pago),cid=uid();gm.cargoId=cid;S.cargos.push({id:cid,deudaId:pago,monto,fecha:f,nota:c.nombre});
       S.dian.push({id:uid(),tipo:"tarjeta",nota:"Compra con "+d.nombre+": "+c.nombre,monto,fecha:f,cargoId:cid});}}
   else if(a==="addAbono"){const monto=parse(val("abMonto"));if(!monto||!val("abDeu")){alert("Escribe el monto.");return;}const dd=S.deudas.find(x=>x.id===val("abDeu"));S.abonos.push({id:uid(),deudaId:val("abDeu"),monto,fecha:val("abFecha")||fechaDef(k),cubre:dd?Math.max(0,Math.min(monto,comprasPend(dd))):0});}
   else if(a==="addPrest"){const monto=parse(val("pMonto")),p=val("pPersona").trim();if(!monto||!p){alert("Escribe a quién y cuánto.");return;}S.prestamos.push({id:uid(),persona:p,concepto:val("pConcepto")||"Préstamo",monto,fecha:val("pFecha")||fechaDef(k)});}
