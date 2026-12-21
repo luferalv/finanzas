@@ -284,10 +284,10 @@ function porPagarCard(k,m,c){
     ${rows||`<p class="help">¡Todo lo del mes está cubierto! 🎉</p>`}
     <p class="help" style="margin:6px 0 0">Lo que ya pagaste completo sale de esta lista.</p>
     <p class="help" style="margin:8px 0 0">El presupuesto se mide contra el promedio de tus últimos 3 meses (${c.b3?fmt(c.b3):"aún no hay"}) mientras no registres ingresos. Lo que no alcance este mes, cúbrelo con el siguiente ingreso antes de gastar en gustos.</p>
-    <div class="switch on" data-act="ingVar" style="margin-top:8px;padding:8px 12px"><small>Mi ingreso es variable (toca para usar quincenas fijas)</small><div class="tg"></div></div></div>`;
+    <div class="switch on" data-act="ingVar" style="margin-top:8px;padding:8px 12px"><small>En ${nombreMes(k)} mi ingreso es variable (toca para usar quincenas este mes)</small><div class="tg"></div></div></div>`;
 }
 function quincenasCard(k,m,c){
-  if(S.cfg.ingVar)return porPagarCard(k,m,c);
+  if(ivar(m))return porPagarCard(k,m,c);
   const nx=nombreMes(sigMes(k)),planDe=x=>x.key==="ahorro"?ahorroDe(k,c.ref):x.plan;
   const it=m.cats.filter(x=>planDe(x)>0),ord=d=>+d<15?+d+31:+d;
   let q1=0,q2=0;it.forEach(x=>{const q=qDe(x),v=planDe(x);if(q===1)q1+=v;else if(q===2)q2+=v;else{q1+=v/2;q2+=v/2;}});
@@ -299,11 +299,12 @@ function quincenasCard(k,m,c){
     <p class="help">Ponle a cada gasto su día de pago (abajo, junto al planeado). Lo que vence del 15 al 29 sale del pago del 15. Lo que vence del 30 al 14 sale del pago del 30, así lo de principios de ${nx} ya queda apartado. Lo que no tiene día se reparte mitad y mitad.</p>
     <div class="grid2"><div class="stat"><div class="lbl">💰 Pago del 15</div><div class="val">${fmt(Math.round(q1/1000)*1000)}</div>${lista(1)}</div>
     <div class="stat"><div class="lbl">💰 Pago del 30</div><div class="val">${fmt(Math.round(q2/1000)*1000)}</div>${lista(2)}</div></div>
-    <div class="switch" data-act="ingVar" style="margin-top:8px;padding:8px 12px"><small>Mi ingreso es fijo por quincenas (toca si es variable)</small><div class="tg"></div></div>
+    <div class="switch" data-act="ingVar" style="margin-top:8px;padding:8px 12px"><small>En ${nombreMes(k)} me pagan por quincenas (toca si este mes es variable)</small><div class="tg"></div></div>
     ${sinT?`<p class="help" style="margin:8px 0 0">Mitad y mitad (${fmt(sinT)}): ${[...sin.map(x=>esc(x.nombre)),c.ss.total?"seguridad social":"",c.cuotas?"cuotas de deudas":"",c.provPlan?"Pagos del año":"",c.metaPlan?"metas":""].filter(Boolean).join(", ")}.</p>`:""}</div>`;
 }
 // Cuota de una deuda en un mes: la del mes si se escribió (las tarjetas cambian), si no la habitual; 0 si ya se pagó por fuera
 const cuotaMes=(d,k)=>d.pagado&&d.pagado[k]?0:(d.cuotas&&d.cuotas[k]!=null?d.cuotas[k]:d.cuota);
+const ivar=m=>m&&m.ingVar!=null?!!m.ingVar:!!S.cfg.ingVar;
 const pausa=k=>(S.meses[k]&&S.meses[k].pausa)||{};
 const ahorroDe=(k,ref)=>pausa(k).ahorro?0:Math.round(ref*S.cfg.ahorroPct/100);
 // Base de la seguridad social del mes: lo que me pagaron (por defecto), lo que trabajé (valor del contrato del mes) o el mínimo
@@ -415,9 +416,9 @@ function inicio(k,m,c){
     <div class="stat me"><div class="lbl">Me entró</div><div class="val">${fmt(c.ing)}</div><div class="help" style="margin:4px 0 0">${c.espS||c.espP?`Espero seguro: ${fmt(c.espS)}${c.espP?" · sin seguridad: "+fmt(c.espP):""}<br>`:""}Promedio últimos 3 meses: ${c.b3?fmt(c.b3):"aún no hay"}</div></div>
     <div class="stat"><div class="lbl">Ya gasté / separé</div><div class="val">${fmt(c.real)}</div><div class="help" style="margin:4px 0 0">De ${fmt(c.plan)} planeados</div></div>
     <div class="stat"><div class="lbl">Me queda</div><div class="val ${cl(c.queda)}">${fmt(c.queda)}</div><div class="help" style="margin:4px 0 0">Ingresos menos todo lo anterior</div></div></div></div>
-  ${S.cfg.ingVar?porPagarCard(k,m,c):""}
+  ${ivar(m)?porPagarCard(k,m,c):""}
   <div class="card"><h2>🏦 Lo que tengo hoy</h2><p class="help">Anota cuánto hay en cada cuenta, aunque no hayas registrado cómo llegó. ${S.cfg.pro?"En ⭐ Super Pro puedes poner para qué es cada una.":""}</p>
-   ${S.cuentas.map(x=>`<div class="row"><span>${x.efectivo?"💵":"🏦"} ${esc(x.nombre)}${x.para?` <small style="color:var(--muted)">· ${esc(x.para)}</small>`:""}</span>${mi("cta:"+x.id,x.saldo,false)}${S.cfg.ingVar?`<button class="btn x" data-ctares="${x.id}" title="${x.res?"Esta plata no es para pagar el mes":"Toca si esta plata no es para pagar el mes"}">${x.res?"🔒":"🔓"}</button>`:""}</div>`).join("")}${S.cfg.ingVar?`<p class="help" style="margin:4px 0">🔒 = plata que no es para pagar el mes (imprevistos, de la casa, de un negocio). No se cuenta en "Tengo hoy para pagar".</p>`:""}
+   ${S.cuentas.map(x=>`<div class="row"><span>${x.efectivo?"💵":"🏦"} ${esc(x.nombre)}${x.para?` <small style="color:var(--muted)">· ${esc(x.para)}</small>`:""}</span>${mi("cta:"+x.id,x.saldo,false)}${ivar(m)?`<button class="btn x" data-ctares="${x.id}" title="${x.res?"Esta plata no es para pagar el mes":"Toca si esta plata no es para pagar el mes"}">${x.res?"🔒":"🔓"}</button>`:""}</div>`).join("")}${ivar(m)?`<p class="help" style="margin:4px 0">🔒 = plata que no es para pagar el mes (imprevistos, de la casa, de un negocio). No se cuenta en "Tengo hoy para pagar".</p>`:""}
    <div class="row"><span><b>Total</b></span><b>${fmt(S.cuentas.reduce((s,x)=>s+x.saldo,0))}</b></div>
    ${pagadoDesde()?`<div class="row"><span>− Pagado desde que actualicé (${esc(S.cfg.snap.f)})</span><b class="neg">${fmt(pagadoDesde())}</b></div>`:""}
    ${plataNegocios()?`<div class="row"><span>− Es de mis negocios <small style="color:var(--muted)">(🏪 Negocios)</small></span><b class="neg">${fmt(plataNegocios())}</b></div>`:""}
@@ -444,7 +445,7 @@ function inicio(k,m,c){
 function ingresos(k,m,c,dis){
   const pro=S.cfg.pro,list=[...m.ingresos].sort((a,b)=>b.fecha.localeCompare(a.fecha));
   const q=n=>m.ingresos.filter(i=>cuenta(i)&&quincena(i.fecha)===n).reduce((s,i)=>s+i.monto,0);
-  return `<div class="card"><div class="switch ${S.cfg.ingVar?"on":""}" data-act="ingVar"><div><b>${S.cfg.ingVar?"Mi ingreso es variable":"Mi ingreso es fijo (me pagan el 15 y el 30)"}</b><br><small style="color:var(--muted)">${S.cfg.ingVar?"En Inicio te muestro lo que falta por pagar, en orden, y hasta dónde alcanza lo que tienes.":"Toca aquí si te pagan en fechas y montos que cambian."}</small></div><div class="tg"></div></div></div>
+  return `<div class="card"><div class="switch ${ivar(m)?"on":""}" data-act="ingVar"><div><b>${ivar(m)?"En "+nombreMes(k)+" mi ingreso es variable":"En "+nombreMes(k)+" me pagan por quincenas (el 15 y el 30)"}</b><br><small style="color:var(--muted)">${ivar(m)?"En Inicio te muestro lo que falta por pagar, en orden, y hasta dónde alcanza lo que tienes. Solo aplica a este mes.":"Toca aquí si este mes te pagan en fechas y montos que cambian."}</small></div><div class="tg"></div></div></div>
   <div class="card"><h2>💵 Lo que me entró en ${nombreMes(k)}</h2>
    <div class="grid3"><div class="stat"><div class="lbl">1ª quincena</div><div class="val">${fmt(q(1))}</div></div><div class="stat"><div class="lbl">2ª quincena</div><div class="val">${fmt(q(2))}</div></div><div class="stat me"><div class="lbl">Total del mes</div><div class="val">${fmt(c.ing)}</div></div></div>
    ${(()=>{const no=m.ingresos.filter(i=>!cuenta(i)).reduce((s,i)=>s+i.monto,0);return no?`<div class="row"><span>Entró pero no es ingreso (regalos, préstamos, traslados)</span><b>${fmt(no)}</b></div>`:"";})()}
@@ -907,7 +908,7 @@ function act(a){
   else if(a==="addEsp"){const monto=parse(val("esMonto"));if(!monto){alert("Escribe cuánto esperas.");return;}(m.esperados=m.esperados||[]).push({id:uid(),concepto:val("esConcepto"),monto,fecha:val("esFecha")||fechaDef(k),seguro:!!val("esSeguro")});}
   else if(a==="addContrato"){const n=(prompt("Nombre del contrato (ej. Contrato 1, el cliente o el proyecto):")||"").trim();if(!n)return;contratos().push({id:uid(),nombre:n,valor:0,inicio:fechaDef(k),fin:"",arl:1,yo:true});}
   else if(a==="ssPagueTodo"){m.ss.r1=Math.round(calc(k).ss.total);m.ss.r2=0;}
-  else if(a==="ingVar"){S.cfg.ingVar=!S.cfg.ingVar;}
+  else if(a==="ingVar"){m.ingVar=!ivar(m);}
   else if(a==="ssToggle"){if(m.cerrado)return;m.ssOn=m.ssOn===false;}
   else if(a==="enviar"){enviar();return;}
   else if(a==="cerrar"){cerrar();return;}
