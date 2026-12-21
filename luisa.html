@@ -213,11 +213,15 @@ const contratos=()=>S.contratos||(S.contratos=[]);
 function diasEn(ct,per){const ini=ct.inicio||"",fin=ct.fin||"9999-12-31";
   const d0=per+"-01",d1=per+"-31";if(ini>d1||fin<d0)return 0;
   const a=ini>=d0&&ini.slice(0,7)===per?Math.min(30,+ini.slice(8,10)):1,b=fin<=d1&&fin.slice(0,7)===per?Math.min(30,+fin.slice(8,10)):30;return Math.max(0,b-a+1);}
-function ssContratos(per){const c=S.cfg,sm=c.smmlv;let ibc=0,arl=0;const det=[];
-  contratos().filter(ct=>ct.yo!==false).forEach(ct=>{const d=diasEn(ct,per);if(!d)return;const ib=ct.min?sm*d/30:Math.max(0.4*(ct.valor||0)*d/30,sm*d/30);ibc+=ib;
-    const niv=+ct.arl||0,ar=niv>0&&niv<4?ib*ARL_T[niv]/100:0;arl+=ar;det.push({ct,d,ib,ar});});
-  if(ibc>25*sm){const f=25*sm/ibc;ibc*=f;arl*=f;}
-  const salud=ibc*0.125,pension=ibc*0.16,fsp=ibc>=4*sm?ibc*0.01:0;return{ibc,salud,pension,arl,fsp,total:salud+pension+arl+fsp,det,per};}
+// Una sola planilla: se suman las bases (40%) de todos los contratos; el mínimo (1 salario proporcional a los días cubiertos)
+// y el tope (25 salarios) se aplican al total. La ARL va por cada contrato que la lleve, sobre su propia base.
+function ssContratos(per){const sm=S.cfg.smmlv;let suma=0,arl=0;const det=[],dias=new Set();
+  contratos().filter(ct=>ct.yo!==false).forEach(ct=>{const d=diasEn(ct,per);if(!d)return;
+    const ini=ct.inicio&&ct.inicio.slice(0,7)===per?Math.min(30,+ct.inicio.slice(8,10)):1;for(let x=ini;x<ini+d;x++)dias.add(x);
+    const ib=ct.min?0:0.4*(ct.valor||0)*d/30;suma+=ib;const niv=+ct.arl||0,ibA=ct.min?sm*d/30:Math.max(ib,sm*d/30),ar=niv>0&&niv<4?ibA*ARL_T[niv]/100:0;arl+=ar;det.push({ct,d,ib,ar});});
+  const nd=dias.size;if(!nd)return{ibc:0,salud:0,pension:0,arl:0,fsp:0,total:0,det,per,dias:0};
+  const ibc=Math.min(25*sm,Math.max(suma,sm*nd/30));
+  const salud=ibc*0.125,pension=ibc*0.16,fsp=ibc>=4*sm?ibc*0.01:0;return{ibc,suma,salud,pension,arl,fsp,total:salud+pension+arl+fsp,det,per,dias:nd};}
 function saldoDeuda(d,hasta){const h=hasta||"9999-12";return d.saldoIni+S.cargos.filter(c=>c.deudaId===d.id&&c.fecha.slice(0,7)<=h).reduce((s,c)=>s+c.monto,0)-S.abonos.filter(a=>a.deudaId===d.id&&a.fecha.slice(0,7)<=h).reduce((s,a)=>s+a.monto,0);}
 // Lo que se abona para cubrir compras ya anotadas como gasto no se cuenta otra vez.
 function abonosMes(k,q){return S.abonos.filter(a=>a.fecha.slice(0,7)===k&&(!q||quincena(a.fecha)===q)).reduce((s,a)=>s+a.monto-(a.cubre||0),0);}
@@ -305,25 +309,26 @@ const ssBaseUI=(k,dis)=>{const m=S.meses[k],b=m.ssBase||{},md=(b.modo==="trabaja
     <option value="cobrado" ${md==="cobrado"?"selected":""}>Lo que me pagaron este mes</option><option value="anterior" ${md==="anterior"?"selected":""}>Lo que trabajé el mes pasado (mes vencido)</option><option value="minimo" ${md==="minimo"?"selected":""}>El mínimo (1 salario mínimo)</option><option value="contratos" ${md==="contratos"?"selected":""}>Mis contratos (proporcional a los días)</option></select></div>
    ${md==="anterior"?lista():""}${md==="contratos"?contratosUI(k,dis):""}`;};
 const ctDet=r=>r.det.map(x=>`<div class="row"><span><small>${esc(x.ct.nombre)}: ${x.d} días · IBC ${fmt(x.ib)}${x.ar?" · ARL "+fmt(x.ar):""}</small></span></div>`).join("");
-// Lo que le corresponde a un contrato en un período (sin el tope de 25 salarios, que aplica al total)
-function ctMes(ct,per){const sm=S.cfg.smmlv,d=diasEn(ct,per);if(!d)return null;const ib=ct.min?sm*d/30:Math.max(0.4*(ct.valor||0)*d/30,sm*d/30),niv=+ct.arl||0;
-  const salud=ib*0.125,pension=ib*0.16,arl=niv>0&&niv<4?ib*ARL_T[niv]/100:0;return{d,ib,salud,pension,arl,total:salud+pension+arl};}
-const ctCaja=(ct,k)=>{const r=ctMes(ct,k);if(ct.yo===false)return `<p class="help" style="margin:6px 0 0">Este no lo pagas tú.</p>`;
-  if(!r)return `<p class="help" style="margin:6px 0 0">En ${nombreMes(k)} este contrato no tiene días.</p>`;
-  return `<div class="stat" style="margin-top:8px"><div class="lbl">Le corresponde a ${nombreMes(k)} · ${r.d} días</div><div class="val">${fmt(r.total)}</div>
-    <div class="row"><span>Base (IBC)</span><b>${fmt(r.ib)}</b></div><div class="row"><span>Salud 12,5%</span><b>${fmt(r.salud)}</b></div><div class="row"><span>Pensión 16%</span><b>${fmt(r.pension)}</b></div><div class="row"><span>ARL</span><b>${fmt(r.arl)}</b></div>
-    <div class="help" style="margin:4px 0 0">Esta planilla se paga en ${nombreMes(sigMes(k))} (mes vencido).</div></div>`;};
+const ctCaja=(ct,k)=>{if(ct.yo===false)return `<p class="help" style="margin:6px 0 0">Este no lo pagas tú: no entra a tu planilla.</p>`;
+  const x=ssContratos(k).det.find(y=>y.ct===ct);if(!x)return `<p class="help" style="margin:6px 0 0">En ${nombreMes(k)} este contrato no tiene días.</p>`;
+  return `<p class="help" style="margin:6px 0 0">En ${nombreMes(k)}: ${x.d} días · suma a la base ${ct.min?"(va por el mínimo)":fmt(x.ib)}${x.ar?" · ARL de este contrato "+fmt(x.ar):" · sin ARL"}</p>`;};
+const planillaCaja=(per,cuando)=>{const r=ssContratos(per);if(!r.dias)return "";
+  return `<div class="stat" style="margin-top:10px"><div class="lbl">🧾 Tu planilla de ${nombreMes(per)} · una sola, suma todos tus contratos</div><div class="val">${fmt(r.total)}</div>
+    <div class="row"><span>Días cotizados</span><b>${r.dias}</b></div>
+    <div class="row"><span>Base (IBC) ${r.ibc>r.suma+1?"<small>(sube al mínimo)</small>":""}</span><b>${fmt(r.ibc)}</b></div>
+    <div class="row"><span>Salud 12,5%</span><b>${fmt(r.salud)}</b></div><div class="row"><span>Pensión 16%</span><b>${fmt(r.pension)}</b></div>
+    <div class="row"><span>ARL (solo los contratos que la llevan)</span><b>${fmt(r.arl)}</b></div>${r.fsp?`<div class="row"><span>Fondo de solidaridad 1%</span><b>${fmt(r.fsp)}</b></div>`:""}
+    <div class="help" style="margin:4px 0 0">${cuando}</div></div>`;};
 const contratosUI=(k,dis)=>{const per=antMes(k),r=ssContratos(per),rk=ssContratos(k);
   return `${contratos().map(ct=>`<div class="fondo" style="margin-top:8px"><div class="t1"><input class="txt" data-ctn="${ct.id}" value="${esc(ct.nombre)}" style="font-weight:700;max-width:240px" ${dis?"disabled":""} aria-label="Nombre del contrato">${dis?"":`<button class="btn x" data-ctdel="${ct.id}">✕</button>`}</div>
      <div class="row"><span>Calcular con</span><select class="txt" data-ctm="${ct.id}" style="width:auto;padding:4px 6px;font-size:13px" ${dis?"disabled":""}><option value="" ${ct.min?"":"selected"}>El valor del contrato</option><option value="1" ${ct.min?"selected":""}>El mínimo (1 salario mínimo)</option></select></div>
      ${ct.min?"":`<div class="row"><span>Valor mensual del contrato</span><input class="money" inputmode="numeric" data-ctv="${ct.id}" value="$${miles(ct.valor||0)}" ${dis?"disabled":""}></div>`}
      <div class="row"><span>Empieza</span><input class="txt" type="date" data-cti="${ct.id}" value="${esc(ct.inicio||"")}" style="width:auto" ${dis?"disabled":""}></div>
      <div class="row"><span>Termina <small>(vacío si no sabes)</small></span><input class="txt" type="date" data-ctf="${ct.id}" value="${esc(ct.fin||"")}" style="width:auto" ${dis?"disabled":""}></div>
-     <div class="row"><span>ARL</span><select class="txt" data-cta="${ct.id}" style="width:auto;padding:4px 6px;font-size:13px" ${dis?"disabled":""}><option value="0" ${!+ct.arl?"selected":""}>No aplica</option>${[1,2,3,4,5].map(n=>`<option value="${n}" ${+ct.arl===n?"selected":""}>Riesgo ${ROM[n]} · ${String(ARL_T[n]).replace(".",",")}%${n>=4?" (la paga el contratante)":""}</option>`).join("")}</select></div>
+     <div class="row"><span>ARL</span><select class="txt" data-cta="${ct.id}" style="width:auto;padding:4px 6px;font-size:13px" ${dis?"disabled":""}><option value="0" ${!+ct.arl?"selected":""}>Este contrato no lleva ARL</option>${[1,2,3,4,5].map(n=>`<option value="${n}" ${+ct.arl===n?"selected":""}>Riesgo ${ROM[n]} · ${String(ARL_T[n]).replace(".",",")}%${n>=4?" (la paga el contratante)":""}</option>`).join("")}</select></div>
      <label style="font-size:13px"><input type="checkbox" data-cty="${ct.id}" ${ct.yo!==false?"checked":""} ${dis?"disabled":""}> Yo pago la seguridad social de este contrato</label>${ctCaja(ct,k)}</div>`).join("")}
    ${dis?"":`<button class="btn small ghost" data-act="addContrato" style="margin-top:6px">+ Agregar contrato</button>`}
-   <div class="row" style="margin-top:8px"><span><b>Planilla de ${nombreMes(per)}</b> <small>(la pagas en ${nombreMes(k)})</small></span><b>${fmt(r.total)}</b></div>${ctDet(r)}
-   ${rk.total?`<div class="row"><span>Planilla de ${nombreMes(k)} <small>(la pagas en ${nombreMes(sigMes(k))})</small></span><b>${fmt(rk.total)}</b></div>${ctDet(rk)}`:""}`;};
+   ${planillaCaja(k,"La pagas en "+nombreMes(sigMes(k))+" (mes vencido).")}${planillaCaja(per,"Esta es la que pagas en "+nombreMes(k)+".")}`;};
 // Ingresos que espero (aún no llegan): "seguro" (fijo, p. ej. el sueldo) cuenta para planear; "probable" solo se muestra
 function esperado(k,seguro){const m=S.meses[k];return ((m&&m.esperados)||[]).filter(e=>!!e.seguro===seguro).reduce((s,e)=>s+e.monto,0);}
 const copiarEsperados=(o,k)=>[...((o.esperados)||[]).filter(e=>e.seguro),...(o.ingresos||[]).filter(i=>i.fijo).map(i=>i.fijo)].map(e=>({...e,id:uid(),fecha:k+"-"+String(Math.min(28,+String(e.fecha).slice(8,10)||15)).padStart(2,"0")}));
