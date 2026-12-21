@@ -362,7 +362,14 @@ function inicio(k,m,c){
    ${pagadoDesde()?`<div class="row"><span>− Pagado desde que actualicé (${esc(S.cfg.snap.f)})</span><b class="neg">${fmt(pagadoDesde())}</b></div>`:""}
    ${plataNegocios()?`<div class="row"><span>− Es de mis negocios <small style="color:var(--muted)">(🏪 Negocios)</small></span><b class="neg">${fmt(plataNegocios())}</b></div>`:""}
    ${plataNegocios()||pagadoDesde()?`<div class="row"><span><b>Mío disponible</b></span><b>${fmt(S.cuentas.reduce((s,x)=>s+x.saldo,0)-plataNegocios()-pagadoDesde())}</b></div>`:""}
-   <button class="btn small ghost" data-act="addCta">+ Cuenta</button></div>
+   <button class="btn small ghost" data-act="addCta">+ Cuenta</button>
+   ${S.cuentas.length>1?`<h3 style="margin-top:12px">↔️ Pasar plata entre cuentas</h3><div class="form">
+    <select class="txt" id="trDe" aria-label="Sale de">${S.cuentas.map(x=>`<option value="${x.id}" ${x===S.cuentas.find(y=>!y.efectivo)?"selected":""}>De: ${x.efectivo?"💵":"🏦"} ${esc(x.nombre)}</option>`).join("")}</select>
+    <select class="txt" id="trA" aria-label="Llega a">${S.cuentas.map((x,i)=>`<option value="${x.id}" ${x.efectivo||(i===1&&!S.cuentas.some(y=>y.efectivo))?"selected":""}>A: ${x.efectivo?"💵":"🏦"} ${esc(x.nombre)}</option>`).join("")}</select>
+    <input class="money" id="trMonto" inputmode="numeric" placeholder="$ ¿Cuánto?"><input class="txt" id="trCosto" inputmode="numeric" placeholder="Costo del retiro (opcional)">
+    <button class="btn" data-act="traslado">Pasar</button></div>
+    <p class="help" style="margin:6px 0 0">Ej.: sacar efectivo del cajero. No es gasto ni ingreso, solo cambia de lugar. Si el banco te cobró por el retiro, ponlo en el costo y se descuenta.</p>
+    ${(S.traslados||[]).slice(-3).reverse().map(t=>{const n=id=>(S.cuentas.find(x=>x.id===id)||{nombre:"?"}).nombre;return `<div class="mv"><div class="ic">↔️</div><div class="tx"><b>${esc(n(t.de))} → ${esc(n(t.a))}</b><small>${esc(t.fecha)}${t.costo?" · costo "+fmt(t.costo):""}</small></div><b>${fmt(t.monto)}</b><button class="btn x" data-deltr="${t.id}" title="Deshacer">✕</button></div>`;}).join("")}`:""}</div>
   <div class="card"><h2>¿Cómo voy con el 20 / 50 / 30?</h2><p class="help">Se mide contra lo que te entró este mes${c.ing?"":" (o el promedio de 3 meses mientras no registres ingresos)"}.</p>
    ${c.ref?luz("🌱 Págate primero",c.t.ahorro.real,c.t.ahorro.plan,c.ref,.2,true)+luz("🧱 Esenciales",c.t.esencial.real,c.t.esencial.plan,c.ref,.5)+luz("✨ Estilo de vida",c.t.estilo.real,c.t.estilo.plan,c.ref,.3):`<p class="help">Registra tu primer ingreso en la pestaña Ingresos para ver el semáforo.</p>`}</div>
   <div class="card"><h2>Tu paso del Método Vortex: ${pv[0]} de 4</h2><p class="help" style="margin:0">${pv[1]} Detalle en la pestaña Cimientos.</p></div>
@@ -711,6 +718,8 @@ function bind(){
   Q("input[data-trnom]",e=>{const t=trabajos().find(x=>x.id===e.dataset.trnom);t.nombre=e.value.trim()||t.nombre;save();render();},"change");
   Q("[data-trdel]",e=>{const t=trabajos().find(x=>x.id===e.dataset.trdel);if(!confirm("¿Quitar \""+t.nombre+"\" de la lista de trabajos?"))return;S.cfg.trabajos=trabajos().filter(x=>x!==t);save();render();});
   Q("input[data-emini]",e=>{const x=S.empr.find(y=>y.id===e.dataset.emini);x.ini=parse(e.value);save();render();},"change");
+  Q("[data-deltr]",e=>{const t=(S.traslados||[]).find(x=>x.id===e.dataset.deltr);if(!t||!confirm("¿Deshacer este paso de plata?"))return;
+    const de=S.cuentas.find(x=>x.id===t.de),pa=S.cuentas.find(x=>x.id===t.a);if(de)de.saldo+=t.monto+(t.costo||0);if(pa)pa.saldo-=t.monto;S.traslados=S.traslados.filter(x=>x!==t);save();render();});
   Q("[data-addcat]",e=>{const n=prompt("Nombre del gasto:");if(n){M().cats.push({id:uid(),tipo:e.dataset.addcat,nombre:n,plan:0,r1:0,r2:0,key:""});up();}});
   Q("[data-deling]",e=>{if(confirm("¿Borrar este pago?")){const m=M();m.ingresos=m.ingresos.filter(x=>x.id!==e.dataset.deling);up();}});
   Q("[data-deldeu]",e=>{if(confirm("¿Quitar esta deuda y sus abonos?")){S.deudas=S.deudas.filter(x=>x.id!==e.dataset.deldeu);S.abonos=S.abonos.filter(a=>a.deudaId!==e.dataset.deldeu);up();}});
@@ -791,6 +800,9 @@ function act(a){
   else if(a==="addTrabajo"){const n=(prompt("¿Qué trabajo es? (ej. Contrato con la empresa X, clases, diseño)")||"").trim();if(!n)return;
     const t={id:uid(),nombre:n};if(!trabajos().length&&m.ssBase){if(m.ssBase.valor)m.ssBase.vals={[t.id]:m.ssBase.valor};if(m.ssBase.valorAnt)m.ssBase.valsAnt={[t.id]:m.ssBase.valorAnt};}trabajos().push(t);}
   else if(a==="saldosOk"){marcarSaldos();}
+  else if(a==="traslado"){const de=S.cuentas.find(x=>x.id===val("trDe")),pa=S.cuentas.find(x=>x.id===val("trA")),monto=parse(val("trMonto")),costo=parse(val("trCosto"));
+    if(!de||!pa||de===pa){alert("Elige dos cuentas distintas.");return;}if(!monto){alert("Escribe cuánto pasaste.");return;}
+    de.saldo-=monto+costo;pa.saldo+=monto;(S.traslados=S.traslados||[]).push({id:uid(),de:de.id,a:pa.id,monto,costo,fecha:hoy()});}
 
   else if(a==="ingVar"){S.cfg.ingVar=!S.cfg.ingVar;}
   else if(a==="ssToggle"){if(m.cerrado)return;m.ssOn=m.ssOn===false;}
