@@ -325,7 +325,7 @@ function alcanceCard(k,m,c){
     ${ivar(m)?diasPagoUI():""}<div class="grid2">${col("💰 Pago del "+nomPago(1),entra[0],"",i1,s1,entra[0],q1,t1)}${col("💰 Pago del "+nomPago(2),entra[1],pasa?`<div class="row"><span>Viene del pago del ${nomPago(1)}</span><b>${fmt(Math.round(pasa))}</b></div>`:"",i2,s2,entra[1]+pasa,q2,t2)}</div></div>`;
 }
 function quincenasCard(k,m,c){
-  if(ivar(m))return porPagarCard(k,m,c)+alcanceCard(k,m,c);
+  if(ivar(m))return porPagarCard(k,m,c);
   const nx=nombreMes(sigMes(k)),planDe=x=>x.key==="ahorro"?ahorroDe(k,c.ref):x.plan;
   const it=m.cats.filter(x=>planDe(x)>0),ord=ordDia;
   let q1=0,q2=0;it.forEach(x=>{const q=qDe(x),v=planDe(x);if(q===1)q1+=v;else if(q===2)q2+=v;else{q1+=v/2;q2+=v/2;}});
