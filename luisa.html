@@ -292,8 +292,11 @@ const ssBaseUI=(k,dis)=>{const m=S.meses[k],b=m.ssBase||{},md=(b.modo==="trabaja
    <div class="row"><span>Se calcula sobre</span><select class="txt" data-ssmodo="1" style="width:auto;padding:4px 6px;font-size:13px" ${dis?"disabled":""}>
     <option value="cobrado" ${md==="cobrado"?"selected":""}>Lo que me pagaron este mes</option><option value="anterior" ${md==="anterior"?"selected":""}>Lo que trabajé el mes pasado (mes vencido)</option><option value="minimo" ${md==="minimo"?"selected":""}>El mínimo (1 salario mínimo)</option></select></div>
    ${md==="anterior"?lista():""}`;};
+// Ingresos que espero (aún no llegan): "seguro" (fijo, p. ej. el sueldo) cuenta para planear; "probable" solo se muestra
+function esperado(k,seguro){const m=S.meses[k];return ((m&&m.esperados)||[]).filter(e=>!!e.seguro===seguro).reduce((s,e)=>s+e.monto,0);}
+const copiarEsperados=(o,k)=>[...((o.esperados)||[]).filter(e=>e.seguro),...(o.ingresos||[]).filter(i=>i.fijo).map(i=>i.fijo)].map(e=>({...e,id:uid(),fecha:k+"-"+String(Math.min(28,+String(e.fecha).slice(8,10)||15)).padStart(2,"0")}));
 function calc(k){
-  const m=S.meses[k],ing=ingMes(k),b3=base3(k),ref=ing||b3;
+  const m=S.meses[k],ing=ingMes(k),b3=base3(k),espS=esperado(k,true),espP=esperado(k,false),ref=(ing+espS)||b3;
   const ssOn=m.ssOn!==false;const ss0=segSocial(baseSS(k,ing,b3),arlNivel(k));const ss=ssOn?ss0:{ibc:0,salud:0,pension:0,arl:0,fsp:0,total:0};
   const cuotas=S.deudas.filter(d=>saldoDeuda(d,k)>0).reduce((s,d)=>s+cuotaMes(d,k),0);
   const t={ahorro:{plan:0,real:0},esencial:{plan:0,real:0},estilo:{plan:0,real:0}};
@@ -305,7 +308,7 @@ function calc(k){
   t.esencial.plan+=provPlan;t.esencial.real+=provReal;t.ahorro.plan+=metaPlan;t.ahorro.real+=metaReal;
   const plan=t.ahorro.plan+t.esencial.plan+t.estilo.plan, real=t.ahorro.real+t.esencial.real+t.estilo.real;
   const casa=m.cats.find(c=>c.key==="casa")||{r1:0,r2:0,plan:0};
-  return{ing,b3,ref,ss,ss0,ssOn,cuotas,abo,t,plan,real,queda:ing-real,casa,provPlan,provReal,metaPlan,metaReal};
+  return{ing,b3,espS,espP,ref,ss,ss0,ssOn,cuotas,abo,t,plan,real,queda:ing-real,casa,provPlan,provReal,metaPlan,metaReal};
 }
 
 /* ---------- vistas ---------- */
@@ -352,7 +355,7 @@ function inicio(k,m,c){
   const pv=pasoVortex(k,c);
   return `<div class="card"><h2>${nombreMes(k)} de un vistazo</h2>
    <div class="grid3" style="margin-top:10px">
-    <div class="stat me"><div class="lbl">Me entró</div><div class="val">${fmt(c.ing)}</div><div class="help" style="margin:4px 0 0">Promedio últimos 3 meses: ${c.b3?fmt(c.b3):"aún no hay"}</div></div>
+    <div class="stat me"><div class="lbl">Me entró</div><div class="val">${fmt(c.ing)}</div><div class="help" style="margin:4px 0 0">${c.espS||c.espP?`Espero seguro: ${fmt(c.espS)}${c.espP?" · probable: "+fmt(c.espP):""}<br>`:""}Promedio últimos 3 meses: ${c.b3?fmt(c.b3):"aún no hay"}</div></div>
     <div class="stat"><div class="lbl">Ya gasté / separé</div><div class="val">${fmt(c.real)}</div><div class="help" style="margin:4px 0 0">De ${fmt(c.plan)} planeados</div></div>
     <div class="stat"><div class="lbl">Me queda</div><div class="val ${cl(c.queda)}">${fmt(c.queda)}</div><div class="help" style="margin:4px 0 0">Ingresos menos todo lo anterior</div></div></div></div>
   ${S.cfg.ingVar?porPagarCard(k,m,c):""}
@@ -399,6 +402,15 @@ function ingresos(k,m,c,dis){
    <input class="txt" id="inFecha" type="date" value="${fechaDef(k)}">
    ${pro?`<input class="txt" id="inQuien" list="dlQuien" placeholder="¿Quién consignó?"><datalist id="dlQuien">${quienes().map(q=>`<option value="${esc(q)}">`).join("")}</datalist>${ctaSel("inCuenta","¿A qué cuenta llegó?")}<input class="money" id="inRet" inputmode="numeric" placeholder="Retención (si hubo)">`:""}
    <button class="btn" data-act="addIng">Guardar</button></div></div>`}
+  <div class="card"><h2>🗓️ Lo que espero que me entre en ${nombreMes(k)}</h2><p class="help">Anota lo que te van a pagar y todavía no llega. <b>Seguro</b> (fijo, como un sueldo) cuenta para planear el mes. <b>Probable</b> (no estás segura) no cuenta: si llega, mejor. Así planeas con lo que es seguro, como dice la asesoría, y lo extra va a tus prioridades. Cuando te paguen, toca ✓ Llegó.</p>
+   ${(m.esperados||[]).map(e=>`<div class="mv"><div class="ic">${e.seguro?"✅":"🤞"}</div><div class="tx"><b>${esc(e.concepto||"Ingreso esperado")}</b><small>${esc(e.fecha||"")} · ${e.seguro?"seguro":"probable, no cuenta para planear"}</small></div><b>${fmt(e.monto)}</b>${dis?"":`<button class="btn small" data-llego="${e.id}">✓ Llegó</button><button class="btn x" data-delesp="${e.id}">✕</button>`}</div>`).join("")||`<p class="help">Nada anotado.</p>`}
+   ${dis?"":`<div class="form" style="margin-top:8px"><input class="txt" id="esConcepto" placeholder="¿De qué? (ej. Contrato, quincena)"><input class="money" id="esMonto" inputmode="numeric" placeholder="$ ¿Cuánto?"><input class="txt" id="esFecha" type="date" value="${fechaDef(k)}">
+    <select class="txt" id="esSeguro"><option value="1">✅ Seguro (fijo)</option><option value="">🤞 Probable (no estoy segura)</option></select><button class="btn ghost" data-act="addEsp">Anotar</button></div>`}
+   <div class="row" style="margin-top:6px"><span>Ya me entró</span><b>${fmt(c.ing)}</b></div>
+   <div class="row"><span>+ Espero seguro</span><b>${fmt(c.espS)}</b></div>
+   <div class="row"><span><b>Planeo el mes con</b></span><b>${fmt(c.ref)}</b></div>
+   ${c.espP?`<div class="row"><span>🤞 Si llega lo probable, sería además</span><b>${fmt(c.espP)}</b></div>`:""}
+   ${!c.ing&&!c.espS&&c.b3?`<p class="help" style="margin:4px 0 0">Como no hay nada seguro, se usa tu promedio de los últimos 3 meses.</p>`:""}</div>
   <div class="card"><h2>Lo que entró este mes</h2>${list.length?list.map(i=>`<div class="mv"><div class="ic ${cuenta(i)?"in":""}">${(CLASES[i.clase||"trabajo"]||CLASES.trabajo)[0]}</div><div class="tx"><b>${esc(i.concepto||(CLASES[i.clase||"trabajo"]||CLASES.trabajo)[1])}${cuentaReal(i)?"":i.presu?" · no es ingreso, pero la uso este mes":" · no es ingreso"}</b>${!cuentaReal(i)&&["regalo","prestamo"].includes(i.clase)&&!dis?`<button class="btn small ghost" data-presu="${i.id}" style="margin-left:6px">${i.presu?"No usarla":"Usarla este mes"}</button>`:""}<small>${esc(i.fecha)} · ${quincena(i.fecha)}ª quincena${pro&&i.quien?" · consignó "+esc(i.quien):""}${pro&&i.cuenta?" · "+esc(i.cuenta):""}${pro&&i.ret?" · retención "+fmt(i.ret):""}</small></div><b class="${cuenta(i)?"pos":""}">${fmt(i.monto)}</b>${dis?"":`<button class="btn x" data-deling="${i.id}">✕</button>`}</div>`).join(""):`<p class="help">Aún no hay pagos registrados.</p>`}</div>`;
 }
 
@@ -722,6 +734,11 @@ function bind(){
   Q("input[data-emini]",e=>{const x=S.empr.find(y=>y.id===e.dataset.emini);x.ini=parse(e.value);save();render();},"change");
   Q("[data-deltr]",e=>{const t=(S.traslados||[]).find(x=>x.id===e.dataset.deltr);if(!t||!confirm("¿Deshacer este paso de plata?"))return;
     const de=S.cuentas.find(x=>x.id===t.de),pa=S.cuentas.find(x=>x.id===t.a);if(de)de.saldo+=t.monto+(t.costo||0);if(pa)pa.saldo-=t.monto;S.traslados=S.traslados.filter(x=>x!==t);save();render();});
+  Q("[data-delesp]",e=>{const m=M();m.esperados=(m.esperados||[]).filter(x=>x.id!==e.dataset.delesp);up();});
+  Q("[data-llego]",e=>{const m=M(),x=(m.esperados||[]).find(y=>y.id===e.dataset.llego);if(!x)return;
+    const v=prompt("¿Cuánto llegó? (si fue distinto, cámbialo)","$"+miles(x.monto));if(v===null)return;const monto=parse(v)||x.monto;
+    m.ingresos.push({id:uid(),clase:"trabajo",fijo:x.seguro?{concepto:x.concepto,monto:x.monto,fecha:x.fecha,seguro:true}:undefined,concepto:x.concepto||"Pago",monto,fecha:hoy().slice(0,7)===S.actual?hoy():x.fecha,quien:"",cuentaId:"",cuenta:"",ret:0});
+    m.esperados=m.esperados.filter(y=>y!==x);up();alert("Listo: se anotó en lo que te entró. Si quieres decir a qué cuenta llegó, anótalo en Inicio (Lo que tengo hoy).");});
   Q("[data-addcat]",e=>{const n=prompt("Nombre del gasto:");if(n){M().cats.push({id:uid(),tipo:e.dataset.addcat,nombre:n,plan:0,r1:0,r2:0,key:""});up();}});
   Q("[data-deling]",e=>{if(confirm("¿Borrar este pago?")){const m=M(),i=m.ingresos.find(x=>x.id===e.dataset.deling);if(i&&i.sumoCta){const ct=S.cuentas.find(c=>c.id===i.cuentaId);if(ct)ct.saldo-=i.monto;}m.ingresos=m.ingresos.filter(x=>x!==i);up();}});
   Q("[data-deldeu]",e=>{if(confirm("¿Quitar esta deuda y sus abonos?")){S.deudas=S.deudas.filter(x=>x.id!==e.dataset.deldeu);S.abonos=S.abonos.filter(a=>a.deudaId!==e.dataset.deldeu);up();}});
@@ -807,6 +824,7 @@ function act(a){
     if(!de||!pa||de===pa){alert("Elige dos cuentas distintas.");return;}if(!monto){alert("Escribe cuánto pasaste.");return;}
     de.saldo-=monto+costo;pa.saldo+=monto;(S.traslados=S.traslados||[]).push({id:uid(),de:de.id,a:pa.id,monto,costo,fecha:hoy()});}
 
+  else if(a==="addEsp"){const monto=parse(val("esMonto"));if(!monto){alert("Escribe cuánto esperas.");return;}(m.esperados=m.esperados||[]).push({id:uid(),concepto:val("esConcepto"),monto,fecha:val("esFecha")||fechaDef(k),seguro:!!val("esSeguro")});}
   else if(a==="ingVar"){S.cfg.ingVar=!S.cfg.ingVar;}
   else if(a==="ssToggle"){if(m.cerrado)return;m.ssOn=m.ssOn===false;}
   else if(a==="enviar"){enviar();return;}
@@ -822,7 +840,7 @@ const b64=s=>btoa(unescape(encodeURIComponent(s))).replace(/\+/g,"-").replace(/\
 async function enviar(){
   const k=S.actual,c=calc(k);
   if(!c.ing&&!(c.casa.r1+c.casa.r2)){alert("Todavía no hay nada para enviar. Registra tu ingreso del mes o lo que pusiste para la casa.");return;}
-  const data={tipo:"envio-hogar",persona:PERSONA,mes:k,ingreso:c.ing,aporteQ1:c.casa.r1,aporteQ2:c.casa.r2,enviado:new Date().toISOString()};
+  const data={tipo:"envio-hogar",persona:PERSONA,mes:k,ingreso:c.ing||c.ref,aporteQ1:c.casa.r1,aporteQ2:c.casa.r2,enviado:new Date().toISOString()};
   const resumen=`🏡 Para la casa · ${NOMBRE} · ${nombreMes(k)}\nIngreso del mes: ${fmt(c.ing)}\nPuse para la casa: ${fmt(c.casa.r1)} (1ª quincena) y ${fmt(c.casa.r2)} (2ª quincena)`;
   if(window.Nube&&window.Nube.conectado()){try{await window.Nube.enviarCasa(data);
       if(confirm("✅ Listo, ya quedó en la App Hogar.\n\n¿Quieres avisar por WhatsApp?"))window.location.href="https://wa.me/?text="+encodeURIComponent(resumen);return;}
@@ -837,7 +855,7 @@ function cerrar(){
   const k=S.actual,m=M(),nk=sigMes(k);
   if(!confirm(`¿Cerrar ${nombreMes(k)}? Queda congelado y se abre ${nombreMes(nk)}.`))return;
   m.cerrado=true;
-  if(!S.meses[nk]){const n=mesNuevo();n.cats=m.cats.map(x=>({id:uid(),tipo:x.tipo,nombre:x.nombre,plan:x.plan,dia:x.dia||0,r1:0,r2:0,key:x.key}));n.ssOn=m.ssOn!==false;S.meses[nk]=n;}
+  if(!S.meses[nk]){const n=mesNuevo();n.cats=m.cats.map(x=>({id:uid(),tipo:x.tipo,nombre:x.nombre,plan:x.plan,dia:x.dia||0,r1:0,r2:0,key:x.key}));n.ssOn=m.ssOn!==false;n.esperados=copiarEsperados(m,nk);S.meses[nk]=n;}
   save();dl(`${NOMBRE}-${k}.html`,reporte(k),"text/html");
   setTimeout(()=>dl(`Respaldo-${NOMBRE}-${k}.json`,JSON.stringify(S,null,1),"application/json"),700);
   S.actual=nk;S.tab="inicio";save();render();
@@ -868,13 +886,13 @@ document.getElementById("btnAjustes").addEventListener("click",()=>{S.tab="ajust
 document.getElementById("prevM").addEventListener("click",()=>{const a=antMes(S.actual);if(S.meses[a]){S.actual=a;save();render();}else alert("No hay meses anteriores a "+nombreMes(S.actual)+".");});
 function planear(n){const ks=Object.keys(S.meses).sort(),base=S.meses[ks[ks.length-1]];if(S.meses[n])return true;
   if(!confirm("¿Empezar a planear "+nombreMes(n)+"? Se copia lo planeado de "+nombreMes(ks[ks.length-1])+". El mes actual sigue abierto: ciérralo cuando termine."))return false;
-  const nm=mesNuevo();nm.cats=base.cats.map(x=>({id:uid(),tipo:x.tipo,nombre:x.nombre,plan:x.plan,dia:x.dia||0,r1:0,r2:0,key:x.key}));nm.ssOn=base.ssOn!==false;S.meses[n]=nm;return true;}
+  const nm=mesNuevo();nm.cats=base.cats.map(x=>({id:uid(),tipo:x.tipo,nombre:x.nombre,plan:x.plan,dia:x.dia||0,r1:0,r2:0,key:x.key}));nm.ssOn=base.ssOn!==false;nm.esperados=copiarEsperados(base,n);S.meses[n]=nm;return true;}
 document.getElementById("nextM").addEventListener("click",()=>{const n=sigMes(S.actual);if(S.meses[n]||(n===sigMes(Object.keys(S.meses).sort().pop())&&planear(n))){S.actual=n;save();render();}});
 document.getElementById("mesNombre").addEventListener("change",e=>{const v=e.target.value;if(v==="__new"){const ks=Object.keys(S.meses).sort(),n=sigMes(ks[ks.length-1]);if(planear(n))S.actual=n;}else S.actual=v;save();render();window.scrollTo(0,0);});
 document.addEventListener("input",e=>{const i=e.target;if(!i.classList||!i.classList.contains("money")||i.dataset.tasa!==undefined)return;const d=i.value.replace(/\D/g,"");i.value=d?"$"+miles(+d):"";});
 window.APP={kind:"personal",slug:PERSONA==="L"?"luisa":"andres",persona:PERSONA,nombre:NOMBRE,key:KEY,get:()=>S,
   set:d=>{const tab=S&&S.tab,act=S&&S.actual;S=d;load2();if(tab)S.tab=tab;if(act&&S.meses[act])S.actual=act;localStorage.setItem(KEY,JSON.stringify(S));render();},
-  envio:()=>{const k=S.actual,c=calc(k);return{tipo:"envio-hogar",persona:PERSONA,mes:k,ingreso:c.ing,aporteQ1:c.casa.r1,aporteQ2:c.casa.r2};},
+  envio:()=>{const k=S.actual,c=calc(k);return{tipo:"envio-hogar",persona:PERSONA,mes:k,ingreso:c.ing+c.espS||c.ref,aporteQ1:c.casa.r1,aporteQ2:c.casa.r2};},
   tieneDatos:()=>Object.values(S.meses).some(m=>m.ingresos.length||m.cats.some(c=>c.r1||c.r2||c.plan))||S.deudas.some(d=>d.saldoIni||d.cuota)};
 load();render();
 })();
