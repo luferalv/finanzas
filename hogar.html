@@ -447,14 +447,28 @@ function planear(n){const ks=Object.keys(S.meses).sort(),base=S.meses[ks[ks.leng
 document.getElementById("nextM").addEventListener("click",()=>{const n=sigMes(S.actual);if(S.meses[n]||(n===sigMes(Object.keys(S.meses).sort().pop())&&planear(n))){S.actual=n;save();render();}});
 document.getElementById("mesNombre").addEventListener("change",e=>{const v=e.target.value;if(v==="__new"){const ks=Object.keys(S.meses).sort(),n=sigMes(ks[ks.length-1]);if(planear(n))S.actual=n;}else S.actual=v;save();render();window.scrollTo(0,0);});
 document.addEventListener("input",e=>{const i=e.target;if(!i.classList||!i.classList.contains("money")||i.dataset.tasa!==undefined)return;const d=i.value.replace(/\D/g,"");i.value=d?"$"+miles(+d):"";});
+// Registro por voz: devuelve "" si guardó, o qué faltó
+function vozGuardar(x){
+  const k=x.fecha.slice(0,7),m=S.meses[k];if(!m)return nombreMes(k)+" aún no existe en la app. Créalo arriba con \"Planear\".";if(m.cerrado)return nombreMes(k)+" está cerrado. Reábrelo primero.";
+  if(x.tipo==="gasto"){let g=m.gastos.find(y=>y.id===x.cat);if(!g){const o=Object.values(S.meses).flatMap(y=>y.gastos).find(y=>y.id===x.cat);g=o&&m.gastos.find(y=>y.nombre===o.nombre&&y.grupo===o.grupo);}
+    if(!g)return "Ese gasto no está en "+nombreMes(k)+".";g[x.quien+"q"+(+x.fecha.slice(8,10)<=15?1:2)]+=x.monto;}
+  else{if(x.tipo==="retiro"&&x.monto>saldoCuenta(x.cta,"9999-12")&&!confirm("Eso es más de lo que hay en la cuenta. ¿Registrarlo igual?"))return "No se guardó.";
+    S.mov.push({id:uid(),fecha:x.fecha,cuenta:x.cta,tipo:x.tipo,persona:x.tipo==="aporte"?x.quien:"",monto:x.monto,nota:x.det||""});}
+  save();render();return "";
+}
+// Nombres de las billeteras de quien usa este aparato, para que el micrófono sepa que eso no es de la casa
+const billeteras=()=>{try{return (JSON.parse(localStorage.getItem("appPersonal_"+localStorage.getItem("finanzasQuien")+"_v1")).empr||[]).map(e=>({id:e.id,nombre:e.nombre}));}catch(e){return [];}};
 window.APP={kind:"hogar",slug:"hogar",key:KEY,get:()=>S,
   set:d=>{const tab=S&&S.tab,act=S&&S.actual;S=d;if(!S.mov)S.mov=[];if(!S.oxMeses)S.oxMeses=3;if(tab)S.tab=tab;if(act&&S.meses[act])S.actual=act;localStorage.setItem(KEY,JSON.stringify(S));render();},
   tieneDatos:()=>S.mov.length>0||Object.values(S.meses).some(m=>m.ingresos.L||m.ingresos.A||m.gastos.some(g=>g.plan||g.Lq1||g.Lq2||g.Aq1||g.Aq2)),
+  voz:{ctx:()=>({empr:billeteras(),cats:(S.meses[hoyMes()]||M()).gastos.map(g=>({id:g.id,nombre:g.nombre,grupo:g.grupo})),aprendido:S.voz||{}}),
+    aprender:o=>{S.voz=Object.assign(S.voz||{},o);save();},guardar:vozGuardar},
   aplicarEnvio:d=>aplicarEnvio(d,true)};
 load();render();leerHash();
 window.addEventListener("hashchange",leerHash);
 })();
 </script>
+<script src="voz.js"></script>
 <script type="module" src="cloud.js"></script>
 <script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");</script>
 </body>

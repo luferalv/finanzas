@@ -150,6 +150,8 @@ async function autoCasa() {
 }
 window.Nube = {
   push() { clearTimeout(timer); timer = setTimeout(subir, 700); },
+  // Guarda ya (antes de pasar a otra app); si no hay internet no espera más de 4 segundos
+  ya() { clearTimeout(timer); return Promise.race([subir(), new Promise(r => setTimeout(r, 4000))]); },
   conectado: () => !!user,
   copia: m => copiaLocal(m),
   enviarCasa
