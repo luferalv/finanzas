@@ -957,6 +957,25 @@ function act(a){
   else if(a==="res"){document.getElementById("fileRestore").click();return;}
   save();render();
 }
+// Registro por voz: llena el mismo formulario de la pestaña y lo guarda con las mismas reglas. Devuelve "" o qué faltó.
+function vozGuardar(x){
+  const k=x.fecha.slice(0,7),mm=S.meses[k];if(!mm)return nombreMes(k)+" aún no existe en la app. Créalo arriba con \"Planear\".";if(mm.cerrado)return nombreMes(k)+" está cerrado. Reábrelo primero.";
+  if(x.tipo==="aporte"&&x.cta==="ahorro"){const c=mm.cats.find(y=>y.key==="ahorro");if(!c)return "No encontré la categoría de ahorro.";c["r"+quincena(x.fecha)]+=x.monto;save();render();return "";}
+  const F={gasto:["gastos","addGasto"],ingreso:["ingresos","addIng"],abono:["deudas","addAbono"],preste:["deudas","addPrest"],aporte:["cimientos","addMov"],retiro:["cimientos","addMov"],emprgasto:["emprendimientos","addEmprMov"]}[x.tipo];if(!F)return "No supe dónde guardarlo.";
+  let cat=x.cat;if(x.tipo==="gasto"&&cat!=="__otro"&&!mm.cats.some(y=>y.id===cat)){const o=Object.values(S.meses).flatMap(y=>y.cats).find(y=>y.id===cat),c=o&&mm.cats.find(y=>y.nombre===o.nombre);if(!c)return "Esa categoría no está en "+nombreMes(k)+".";cat=c.id;}
+  const pon=(id,v)=>{const e=document.getElementById(id);if(e)e.value=v==null?"":v;},din="$"+miles(x.monto);
+  const act0=S.actual,tab0=S.tab,oc=S.cfg.ocultas,tam=()=>JSON.stringify([mm.ingresos,S.gmov,S.abonos,S.prestamos,S.cobros,S.mov,S.emprMov]).length,n0=tam();
+  try{S.actual=k;S.tab=F[0];S.cfg.ocultas=[];render();
+    if(x.tipo==="gasto"){if(cat==="__otro"){const o=mm.cats.find(y=>y.key==="otros"||/^otros/i.test(y.nombre));if(o)cat=o.id;}pon("gMonto",din);pon("gCat",cat);pon("gDet",x.det);pon("gFecha",x.fecha);pon("gPago",x.pago);const fe=document.getElementById("gFE");if(fe)fe.checked=!!x.fe;}
+    else if(x.tipo==="ingreso"){pon("inClase",x.clase);pon("inConcepto",x.det);pon("inMonto",din);pon("inFecha",x.fecha);pon("inCuenta",x.cuenta);pon("inPrest",x.prest);pon("inEmpr",x.empr);}
+    else if(x.tipo==="abono"){pon("abDeu",x.deuda);pon("abMonto",din);pon("abFecha",x.fecha);}
+    else if(x.tipo==="preste"){pon("pPersona",x.persona);pon("pConcepto",x.det);pon("pMonto",din);pon("pFecha",x.fecha);}
+    else if(x.tipo==="emprgasto"){pon("emEmpr",x.empr);pon("emTipo","gasto");pon("emMonto",din);pon("emNota",x.det);pon("emFecha",x.fecha);}
+    else{pon("mvTipo",x.tipo);pon("mvCta",x.cta);pon("mvMonto",din);pon("mvNota",x.tipo==="retiro"?x.det:"");pon("mvFecha",x.fecha);}
+    act(F[1]);
+  }finally{S.actual=act0;S.tab=tab0;if(oc===undefined)delete S.cfg.ocultas;else S.cfg.ocultas=oc;save();render();}
+  return tam()>n0?"":"No se guardó. Revisa los datos.";
+}
 const HOGAR_URL=location.protocol.startsWith("http")?new URL("hogar.html",location.href).href:"";
 const b64=s=>btoa(unescape(encodeURIComponent(s))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 async function enviar(){
@@ -1014,11 +1033,16 @@ document.getElementById("mesNombre").addEventListener("change",e=>{const v=e.tar
 document.addEventListener("input",e=>{const i=e.target;if(!i.classList||!i.classList.contains("money")||i.dataset.tasa!==undefined)return;const d=i.value.replace(/\D/g,"");i.value=d?"$"+miles(+d):"";});
 window.APP={kind:"personal",slug:PERSONA==="L"?"luisa":"andres",persona:PERSONA,nombre:NOMBRE,key:KEY,get:()=>S,
   set:d=>{const tab=S&&S.tab,act=S&&S.actual;S=d;load2();if(tab)S.tab=tab;if(act&&S.meses[act])S.actual=act;localStorage.setItem(KEY,JSON.stringify(S));render();},
+  voz:{ctx:()=>{const k=hoyMes(),m=S.meses[k]||M();return{cats:m.cats.map(x=>({id:x.id,nombre:x.nombre,key:x.key})).filter(x=>x.key!=="ahorro"),tcs:S.deudas.filter(esTC).map(d=>({id:d.id,nombre:d.nombre})),
+      deudas:S.deudas.filter(d=>saldoDeuda(d)>0).map(d=>({id:d.id,nombre:d.nombre})),cuentas:S.cuentas.map(x=>({id:x.id,nombre:x.nombre,efectivo:!!x.efectivo})),
+      prestamos:S.prestamos.filter(p=>pendiente(p)>0).map(p=>({id:p.id,persona:p.persona,concepto:p.concepto})),empr:S.empr.map(e=>({id:e.id,nombre:e.nombre})),pro:S.cfg.pro,aprendido:S.cfg.voz||{}};},
+    aprender:o=>{S.cfg.voz=Object.assign(S.cfg.voz||{},o);save();},guardar:vozGuardar},
   envio:()=>{const k=S.actual,c=calc(k);return{tipo:"envio-hogar",persona:PERSONA,mes:k,ingreso:c.ing+c.espS||c.ref,aporteQ1:c.casa.r1,aporteQ2:c.casa.r2};},
   tieneDatos:()=>Object.values(S.meses).some(m=>m.ingresos.length||m.cats.some(c=>c.r1||c.r2||c.plan))||S.deudas.some(d=>d.saldoIni||d.cuota)};
 load();render();
 })();
 </script>
+<script src="voz.js"></script>
 <script type="module" src="cloud.js"></script>
 <script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");</script>
 </body>
