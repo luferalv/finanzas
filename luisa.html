@@ -272,7 +272,13 @@ const diasPagoUI=()=>{const d=diasPago(),op=v=>Array.from({length:31},(_,i)=>`<o
 // Modo ingreso variable: lista de lo que falta por pagar, en orden, y hasta dónde alcanza lo que tengo hoy
 // Lo pagado del mes que sí sale de las cuentas (no lo pagado con tarjeta de crédito)
 function pagadoCaja(k){const c=calc(k);return c.real-S.gmov.filter(g=>g.pago==="tc"&&g.fecha.slice(0,7)===k).reduce((s,g)=>s+g.monto,0);}
-function marcarSaldos(){const k=hoyMes();S.cfg.snap={k,v:S.meses[k]?pagadoCaja(k):0,f:hoy()};}
+function marcarSaldos(){const k=hoyMes();sinCuenta(k).forEach(i=>{i.enSaldo=true;});S.cfg.snap={k,v:S.meses[k]?pagadoCaja(k):0,f:hoy()};}
+// Plata que entró este mes sin decir a qué cuenta: no está sumada en "Lo que tengo hoy" ni en lo que alcanza para pagar
+function sinCuenta(k){const m=S.meses[k],sn=S.cfg.snap;if(!m||m.cerrado||k!==hoyMes())return [];
+  return m.ingresos.filter(i=>!i.cuentaId&&!i.enSaldo&&i.clase!=="traslado"&&!deBil(i)&&i.fecha<=hoy()&&!(sn&&i.fecha<sn.f));}
+function sinCuentaUI(k){const l=sinCuenta(k);if(!l.length)return "";
+  return `<div class="light y" style="margin:8px 0"><span class="dot">⚠️</span><div style="flex:1;min-width:0"><b>Esta plata entró, pero aún no está sumada en tus cuentas.</b> Di a cuál llegó para que cuente en lo que tienes para pagar.
+    ${l.map(i=>`<div style="margin-top:8px"><b>${fmt(i.monto)}</b> · ${esc(i.concepto||(CLASES[i.clase||"trabajo"]||CLASES.trabajo)[1])}<select class="txt" data-asig="${i.id}" aria-label="¿A qué cuenta llegó?" style="margin-top:4px"><option value="">¿A qué cuenta llegó?</option>${S.cuentas.map(c=>`<option value="${c.id}">${c.efectivo?"💵":"🏦"} ${esc(c.nombre)}</option>`).join("")}<option value="__ya">✓ Ya está sumada en mis saldos</option></select></div>`).join("")}</div></div>`;}
 // Lo que pagué desde la última vez que actualicé los saldos de mis cuentas
 function pagadoDesde(){const sn=S.cfg.snap;if(!sn||!S.meses[sn.k])return 0;const p=pagadoCaja(sn.k);if(p<sn.v)sn.v=p;return p-sn.v;}
 function porPagarCard(k,m,c){
@@ -282,10 +288,10 @@ function porPagarCard(k,m,c){
   m.cats.forEach(x=>{const f=planDe(x)-(x.r1+x.r2);if(f>0)it.push({n:x.nombre,f,dia:+x.dia||0,pri:x.key==="ahorro"?0:1});});
   if(c.ssOn){const f=c.ss.total-(m.ss.r1+m.ss.r2);if(f>0)it.push({n:"Seguridad social",f,dia:0,pri:1});}
   S.deudas.forEach(d=>{if(saldoDeuda(d,k)<=0)return;const f=cuotaMes(d,k)-S.abonos.filter(a=>a.deudaId===d.id&&a.fecha.slice(0,7)===k).reduce((s,a)=>s+a.monto,0);if(f>0)it.push({n:"Cuota "+d.nombre,f,dia:0,pri:1});});
-  S.fondos.filter(f=>f.tipo==="prov"||(f.tipo==="meta"&&S.cfg.metas)).forEach(fo=>{const f=cuotaFondo(fo,k)-aportesFondo(fo,k);if(f>0)it.push({n:(fo.tipo==="prov"?"📆 ":"🎯 ")+fo.nombre,f,dia:0,pri:fo.tipo==="prov"?1:2});});
+  S.fondos.filter(f=>f.tipo==="prov"||(f.tipo==="meta"&&S.cfg.metas)).forEach(fo=>{const f=cuotaFondo(fo,k)-aportesFondo(fo,k);if(f>0)it.push({n:(fo.tipo==="prov"?"📆 ":"🎯 ")+fo.nombre,f,dia:fo.fecha.slice(0,7)===k?+fo.fecha.slice(8,10):0,pri:fo.tipo==="prov"?1:2});});
   const ord=x=>x.pri===0?-1:x.dia?(esHoy&&x.dia<dHoy?0:x.dia):99;
   it.sort((a,b)=>ord(a)-ord(b)||a.pri-b.pri);
-  const pd=pagadoDesde(),disp=Math.max(0,S.cuentas.filter(x=>!x.res).reduce((s,x)=>s+x.saldo,0)-plataNegocios()-pd),tot=it.reduce((s,x)=>s+x.f,0);
+  const pd=pagadoDesde(),neto=S.cuentas.filter(x=>!x.res).reduce((s,x)=>s+x.saldo,0)-plataNegocios()-pd,disp=Math.max(0,neto),tot=it.reduce((s,x)=>s+x.f,0);
   let acc=disp;const rows=it.map(x=>{const ok=acc>=x.f,parcial=!ok&&acc>0?acc:0;acc-=x.f;
     const cuando=x.pri===0?"apenas te entre plata":x.dia?(esHoy&&x.dia<dHoy?"⚠️ ya pasó el día "+x.dia:"día "+x.dia):"este mes";
     return `<div class="row"><span>${ok?"✅":parcial?"🟡":"⭕"} ${esc(x.n)} <small>· ${cuando}</small></span><span><b>${fmt(x.f)}</b>${!ok?`<br><small class="neg">${parcial?"alcanza "+fmt(parcial):"no alcanza"}</small>`:""}</span></div>`;}).join("");
@@ -293,6 +299,7 @@ function porPagarCard(k,m,c){
     <p class="help">Como tu ingreso es variable, cada vez que te entra plata aparta en este orden: primero tu ahorro (págate primero), luego lo que vence más pronto. Lo que no tiene día va al final. Pon el día de pago de cada gasto en la pestaña Gastos.</p>
     <div class="grid2"><div class="stat"><div class="lbl">Tengo hoy para pagar</div><div class="val">${fmt(disp)}</div><div class="help" style="margin:4px 0 0">Cuentas de Inicio sin 🔒${plataNegocios()?", menos la plata de tus otras billeteras":""}${pd?`, menos ${fmt(pd)} que pagaste desde que actualizaste tus saldos`:""}</div></div>
     <div class="stat"><div class="lbl">${disp>=tot?"Me sobra":"Me falta conseguir"}</div><div class="val ${disp>=tot?"pos":"neg"}">${fmt(Math.abs(disp-tot))}</div><div class="help" style="margin:4px 0 0">Falta pagar ${fmt(tot)}</div></div></div>
+    ${sinCuentaUI(k)}${neto<0?`<div class="light y" style="margin:8px 0"><span class="dot">⚠️</span><div>Según lo anotado, a tus cuentas les faltan ${fmt(-neto)}, por eso aquí sale $0 aunque te haya entrado plata. Corrige los saldos en "Lo que tengo hoy" (Inicio) con lo que hay de verdad.</div></div>`:""}
     ${S.cfg.snap?`<p class="help" style="margin:6px 0">Saldos actualizados el ${esc(S.cfg.snap.f)}. Cada pago o aporte que anotes después se descuenta solo. Lo que pagas con tarjeta de crédito no se descuenta (no sale de tus cuentas).</p>`:`<div class="light y"><span class="dot">🟡</span><div>Para que cada pago se descuente de lo que tienes, revisa los saldos en "Lo que tengo hoy" y toca <button class="btn small" data-act="saldosOk">Mis saldos están al día</button></div></div>`}
     ${rows||`<p class="help">¡Todo lo del mes está cubierto! 🎉</p>`}
     <p class="help" style="margin:6px 0 0">Lo que ya pagaste completo sale de esta lista.</p>
@@ -465,7 +472,7 @@ function inicio(k,m,c){
     <div class="stat"><div class="lbl">Me queda</div><div class="val ${cl(c.queda)}">${fmt(c.queda)}</div><div class="help" style="margin:4px 0 0">Ingresos menos todo lo anterior</div></div></div></div>
   ${S.empr.length?`<div class="card"><h2>👛 Mis billeteras</h2><p class="help">Toca una para ver sus cuentas o anotar en ella. Para crear otra, ve a ⚙️ Ajustes.</p>${barraBil()}</div>`:""}
   ${ivar(m)?porPagarCard(k,m,c):""}
-  <div class="card"><h2>🏦 Lo que tengo hoy</h2><p class="help">Anota cuánto hay en cada cuenta, aunque no hayas registrado cómo llegó. ${S.cfg.pro?"En ⭐ Super Pro puedes poner para qué es cada una.":""}</p>
+  <div class="card"><h2>🏦 Lo que tengo hoy</h2><p class="help">Anota cuánto hay en cada cuenta, aunque no hayas registrado cómo llegó. ${S.cfg.pro?"En ⭐ Super Pro puedes poner para qué es cada una.":""}</p>${ivar(m)?"":sinCuentaUI(k)}
    ${S.cuentas.map(x=>`<div class="row"><span>${x.efectivo?"💵":"🏦"} ${esc(x.nombre)}${x.para?` <small style="color:var(--muted)">· ${esc(x.para)}</small>`:""}</span>${mi("cta:"+x.id,x.saldo,false)}${ivar(m)?`<button class="btn x" data-ctares="${x.id}" title="${x.res?"Esta plata no es para pagar el mes":"Toca si esta plata no es para pagar el mes"}">${x.res?"🔒":"🔓"}</button>`:""}</div>`).join("")}${ivar(m)?`<p class="help" style="margin:4px 0">🔒 = plata que no es para pagar el mes (imprevistos, de la casa, de un negocio). No se cuenta en "Tengo hoy para pagar".</p>`:""}
    <div class="row"><span><b>Total</b></span><b>${fmt(S.cuentas.reduce((s,x)=>s+x.saldo,0))}</b></div>
    ${pagadoDesde()?`<div class="row"><span>− Pagado desde que actualicé (${esc(S.cfg.snap.f)})</span><b class="neg">${fmt(pagadoDesde())}</b></div>`:""}
@@ -517,7 +524,7 @@ function ingresos(k,m,c,dis){
    <div class="row"><span><b>Planeo el mes con</b></span><b>${fmt(c.ref)}</b></div>
    ${c.espP?`<div class="row"><span>🤞 Si llega lo que no es seguro, sería además</span><b>${fmt(c.espP)}</b></div>`:""}
    ${!c.ing&&!c.espS&&c.b3?`<p class="help" style="margin:4px 0 0">Como no hay nada seguro, se usa tu promedio de los últimos 3 meses.</p>`:""}</div>
-  <div class="card"><h2>Lo que entró este mes</h2>${list.length?list.map(i=>`<div class="mv"><div class="ic ${cuenta(i)?"in":""}">${(CLASES[i.clase||"trabajo"]||CLASES.trabajo)[0]}</div><div class="tx"><b>${esc(i.concepto||(CLASES[i.clase||"trabajo"]||CLASES.trabajo)[1])}${cuentaReal(i)?"":i.presu?" · no es ingreso, pero la uso este mes":" · no es ingreso"}</b>${i.clase==="empr"?`<small>👛 ${esc((S.empr.find(e=>e.id===i.emprId)||{nombre:"?"}).nombre)}</small>`:""}${!cuentaReal(i)&&["regalo","prestamo"].includes(i.clase)&&!dis?`<button class="btn small ghost" data-presu="${i.id}" style="margin-left:6px">${i.presu?"No usarla":"Usarla este mes"}</button>`:""}<small>${esc(i.fecha)} · ${quincena(i.fecha)}ª quincena${pro&&i.quien?" · consignó "+esc(i.quien):""}${pro&&i.cuenta?" · "+esc(i.cuenta):""}${pro&&i.ret?" · retención "+fmt(i.ret):""}</small></div><b class="${cuenta(i)?"pos":""}">${fmt(i.monto)}</b>${dis?"":`<button class="btn x" data-deling="${i.id}">✕</button>`}</div>`).join(""):`<p class="help">Aún no hay pagos registrados.</p>`}</div>`;
+  <div class="card"><h2>Lo que entró este mes</h2>${sinCuentaUI(k)}${list.length?list.map(i=>`<div class="mv"><div class="ic ${cuenta(i)?"in":""}">${(CLASES[i.clase||"trabajo"]||CLASES.trabajo)[0]}</div><div class="tx"><b>${esc(i.concepto||(CLASES[i.clase||"trabajo"]||CLASES.trabajo)[1])}${cuentaReal(i)?"":i.presu?" · no es ingreso, pero la uso este mes":" · no es ingreso"}</b>${i.clase==="empr"?`<small>👛 ${esc((S.empr.find(e=>e.id===i.emprId)||{nombre:"?"}).nombre)}</small>`:""}${!cuentaReal(i)&&["regalo","prestamo"].includes(i.clase)&&!dis?`<button class="btn small ghost" data-presu="${i.id}" style="margin-left:6px">${i.presu?"No usarla":"Usarla este mes"}</button>`:""}<small>${esc(i.fecha)} · ${quincena(i.fecha)}ª quincena${pro&&i.quien?" · consignó "+esc(i.quien):""}${pro&&i.cuenta?" · "+esc(i.cuenta):""}${pro&&i.ret?" · retención "+fmt(i.ret):""}</small></div><b class="${cuenta(i)?"pos":""}">${fmt(i.monto)}</b>${dis?"":`<button class="btn x" data-deling="${i.id}">✕</button>`}</div>`).join(""):`<p class="help">Aún no hay pagos registrados.</p>`}</div>`;
 }
 
 function gastos(k,m,c,dis){
@@ -910,6 +917,8 @@ function bind(){
   Q("#blIni,#blSig",()=>{const x=S.empr.find(y=>y.id===bil);if(x){x.ini=(val("blSig")?-1:1)*parse(val("blIni"));up();}},"change");
   Q("[data-deltr]",e=>{const t=(S.traslados||[]).find(x=>x.id===e.dataset.deltr);if(!t||!confirm("¿Deshacer este paso de plata?"))return;
     const de=S.cuentas.find(x=>x.id===t.de),pa=S.cuentas.find(x=>x.id===t.a);if(de)de.saldo+=t.monto+(t.costo||0);if(pa)pa.saldo-=t.monto;S.traslados=S.traslados.filter(x=>x!==t);save();render();});
+  Q("select[data-asig]",e=>{const i=M().ingresos.find(x=>x.id===e.dataset.asig),c=S.cuentas.find(x=>x.id===e.value);if(!i||!e.value)return;
+    if(c){c.saldo+=i.monto;i.cuentaId=c.id;i.cuenta=c.nombre;i.sumoCta=true;}else i.enSaldo=true;up();},"change");
   Q("[data-delesp]",e=>{const m=M();m.esperados=(m.esperados||[]).filter(x=>x.id!==e.dataset.delesp);up();});
   Q("[data-llego]",e=>{const m=M(),x=(m.esperados||[]).find(y=>y.id===e.dataset.llego);if(!x)return;
     const v=prompt("¿Cuánto llegó? (si fue distinto, cámbialo)","$"+miles(x.monto));if(v===null)return;const monto=parse(v)||x.monto;
