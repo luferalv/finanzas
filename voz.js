@@ -130,6 +130,30 @@ function pagoDe(n, ctx) {
   if (/\bcon (la |mi |una )?tarjeta\b/.test(n)) return { pago: "deb", duda: "¿La tarjeta fue débito o crédito?" };
   return null;
 }
+// ---- Billeteras: personal, hogar, o la de un negocio / plata que dan para manejar ----
+const patBil = e => palabras(e.nombre).map(w => (/^3d$/.test(w) ? "3d" : raizPal(w).replace(/[^a-z0-9ñ]/g, "") + "(?:[aeo]?s?|es)")).filter(w => w.length > 2 || w === "3d");
+const reBil = e => { const w = patBil(e); return w.length ? new RegExp(`(?:\\b(?:de|del|en|para|por|a|al)\\s+)?(?:\\b(?:la|el|las|los|mi)\\s+)?(?:\\b(?:billetera|cuenta|plata|negocio)\\s+(?:de\\s+)?(?:la\\s+|las\\s+|el\\s+|los\\s+)?)?\\b(?:${w.join("|")})\\b`, "g") : null; };
+const RE_PERS = /^\s*personal\b|\b(?:en|a|de|para) (?:lo |la |mi )?(?:billetera |cuenta |plata )?personal\b/;
+const RE_HOGAR = /^\s*(?:hogar|casa)\b|\b(?:en|de|del|para) (?:el |la |lo de la )?(?:billetera del? )?(?:casa|hogar)\b/;
+// Devuelve { b, i }: id de billetera, "hogar" o "" (personal), y en qué parte de la frase se dijo
+function billeteraDe(n, ctx) {
+  let m = null, top = 0; (ctx.empr || []).forEach(e => { const re = reBil(e); if (!re) return; const h = n.match(re); if (h && h.length > top) { top = h.length; m = { b: e.id, i: n.search(re) }; } });
+  if (m) return m;
+  if ((ctx.empr || []).length === 1 && /\b(emprendimiento|negocio)\b/.test(n)) return { b: ctx.empr[0].id, i: n.search(/\b(emprendimiento|negocio)\b/) };
+  let i = n.search(RE_PERS); if (i >= 0) return { b: "", i };
+  if (ctx.kind === "personal" && !USO_CASA.test(n)) { i = n.search(RE_HOGAR); if (i >= 0) return { b: "hogar", i }; }
+  return null;
+}
+const RE_ENTRA = /\bme (pag(o|aron)|pas(o|aron)|d(io|ieron)|mand(o|aron)|consign\w*|transfir\w*|entr(o|aron)|lleg(o|aron)|depositaron|gir(o|aron)|abon(o|aron)|devolvi\w*)\b|\brecibi\b|\bcobre\b|\b(entro|entraron|llego|llegaron|vendi|vendimos|venta|ventas)\b/;
+// Qué pasó en una billetera: entra, parte, gasto, devuelve, socio, mepague
+function opDe(n, e) {
+  if (/\bme pague\b|\bsaque\b.*\bpara mi\b/.test(n)) return "mepague";
+  if (e.encargo && /\b(devolvi|devolvimos|regrese|entregue)\b/.test(n)) return "devuelve";
+  if (e.conjunto && /\b(mi|la) parte\b/.test(n) && RE_ENTRA.test(n)) return "parte";
+  if (e.conjunto && /\ble (pase|di|transferi|mande|gire|consigne|entregue)\b/.test(n)) return "socio";
+  if (RE_ENTRA.test(n) && !/^\s*(gaste|pague|compre)\b/.test(n)) return "entra";
+  return V_GASTO.test(n) ? "gasto" : "";
+}
 function tipoDe(n, ctx) {
   const sinPago = n.replace(RE_PAGO, " ");
   const fondo = /\bimprevistos?\b/.test(n) ? "imprevistos" : /\boxigeno\b/.test(n) ? "oxigeno" : ctx.kind === "personal" && /\b(cuenta de retiro|para (el |mi )?retiro|al retiro|pension)\b/.test(n) ? "retiro" : ctx.kind === "personal" && /\binver(sion|ti)\w*\b/.test(n) ? "inversion" : "";
@@ -139,10 +163,8 @@ function tipoDe(n, ctx) {
     if (/\bme (pag(o|aron)|consign|lleg|entr|transfir)|\bsueldo\b|\bahorr(e|amos)\b/.test(n) || (USO_CASA.test(n) && /\b(para|a) (la casa|el hogar|el fondo)\b/.test(n) && !V_GASTO.test(n))) return { tipo: "personal" };
     return { tipo: "gasto", seguro: V_GASTO.test(n) };
   }
-  const em = nombrado(n, ctx.empr || [], x => x.nombre) || (/\b(emprendimiento|negocio)\b/.test(n) && (ctx.empr || [])[0]);
-  const entra = /\bme (pag(o|aron)|consign\w*|transfir\w*|entr(o|aron)|lleg(o|aron)|gane|depositaron|giraron|abon(o|aron))\b|\brecibi\b|\bcobre\b|\bme cay(o|eron)\b|\b(entro|entraron|llego|llegaron)\b/.test(n);
+  const entra = /\bme (pag(o|aron)|pas(o|aron)|mand(o|aron)|consign\w*|transfir\w*|entr(o|aron)|lleg(o|aron)|gane|depositaron|giraron|abon(o|aron))\b|\brecibi\b|\bcobre\b|\bme cay(o|eron)\b|\b(entro|entraron|llego|llegaron)\b/.test(n);
   const vende = /\b(vendi|vendimos|venta|ventas|rendimientos?|intereses|bono|premio)\b/.test(n);
-  if (em) return entra || vende ? { tipo: "ingreso", clase: "empr", empr: em.id } : { tipo: "emprgasto", empr: em.id };
   if (/\bme prest(o|aron)\b|\bpedi prestad/.test(n)) return { tipo: "ingreso", clase: "prestamo" };
   if (/\bpreste\b|\ble di prestad/.test(n)) return { tipo: "preste" };
   if (/\bme (devolvi|reembols)\w*|\bme pag(o|aron) lo que me debia/.test(n)) return { tipo: "ingreso", clase: (ctx.prestamos || []).length ? "reembolso" : "regalo" };
@@ -156,15 +178,16 @@ function tipoDe(n, ctx) {
   if (/\b(ahorr(e|o|amos)|(guarde|aparte)\b.*\bahorr\w*)\b/.test(n) || /\b(guarde|aparte)\b/.test(n) && !V_GASTO.test(n)) return { tipo: "aporte", cta: "ahorro" };
   return { tipo: "gasto", seguro: V_GASTO.test(n) };
 }
-const LIMPIA_INI = /^(?:[\s,.;:\u0001-]+|(?:y|e|luego|despues|tambien|ademas|entonces|bueno|que|yo|me|nos|le|les|se|lo|la|el|los|las|un|una|unos|unas|en|de|del|a|al|por|para|con|gast\w+|gasto|pague|pago|pagaron|pagamos|pagado|compre|compramos|compro|costo|costaron|salio|fue|fueron|anota|anotar|anotame|registra|registrar|agrega|pon|hice|di|dieron|dio|puse|regalo|regalaron|presto|prestaron|preste|devolvio|devolvieron|consigno|consignaron|transfirio|transfirieron|entro|entraron|llego|llegaron|recibi|cobre|gane|abone|vendi|ahorre|aparte|guarde|meti|metimos|saque|sacamos|use|usamos|luisa|andres)(?![a-z0-9ñ]))+/;
-const LIMPIA_FIN = /(?:[\s,.;:\u0001-]+|(?<![a-z0-9ñ])(?:y|e|luego|despues|tambien|ademas|me|nos|le|les|se|lo|la|el|los|las|un|una|en|de|del|a|al|por|para|con|gast\w+|pague|pago|pagaron|pagamos|compre|costo|costaron|fue|fueron|regalo|regalaron|presto|prestaron|preste|devolvio|devolvieron|consigno|consignaron|transfirio|transfirieron|entro|entraron|llego|llegaron|vendi|luisa|andres))+$/;
+const LIMPIA_INI = /^(?:[\s,.;:\u0001-]+|(?:y|e|paso|pasaron|pase|mando|mandaron|mande|devolvi|vendimos|luego|despues|tambien|ademas|entonces|bueno|que|yo|me|nos|le|les|se|lo|la|el|los|las|un|una|unos|unas|en|de|del|a|al|por|para|con|gast\w+|gasto|pague|pago|pagaron|pagamos|pagado|compre|compramos|compro|costo|costaron|salio|fue|fueron|anota|anotar|anotame|registra|registrar|agrega|pon|hice|di|dieron|dio|puse|regalo|regalaron|presto|prestaron|preste|devolvio|devolvieron|consigno|consignaron|transfirio|transfirieron|entro|entraron|llego|llegaron|recibi|cobre|gane|abone|vendi|ahorre|aparte|guarde|meti|metimos|saque|sacamos|use|usamos|luisa|andres)(?![a-z0-9ñ]))+/;
+const LIMPIA_FIN = /(?:[\s,.;:\u0001-]+|(?<![a-z0-9ñ])(?:y|e|paso|pasaron|mando|mandaron|vendimos|luego|despues|tambien|ademas|me|nos|le|les|se|lo|la|el|los|las|un|una|en|de|del|a|al|por|para|con|gast\w+|pague|pago|pagaron|pagamos|compre|costo|costaron|fue|fueron|regalo|regalaron|presto|prestaron|preste|devolvio|devolvieron|consigno|consignaron|transfirio|transfirieron|entro|entraron|llego|llegaron|vendi|luisa|andres))+$/;
 function pelar(s) { let n = norm(s), a = 0, b = s.length; const i = n.match(LIMPIA_INI); if (i) a = i[0].length; n = n.slice(a); const f = n.match(LIMPIA_FIN); if (f) b -= f[0].length; return a >= b ? "" : s.slice(a, b).replace(/[\u0001]/g, " ").replace(/\s+/g, " ").trim(); }
 const mayus = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 
 // Devuelve la lista de registros que propone la frase
 function interpretar(texto, ctx) {
-  texto = String(texto || "").normalize("NFC").replace(/\s+/g, " ").trim();
-  const F = fechas(norm(texto), ctx.hoy), n = F.n, ms = montos(n), out = [];
+  texto = String(texto || "").normalize("NFC").replace(/\s+/g, " ").trim()
+    .replace(/(^|[^\wñ])(?:3|tres)[ -]?d(?![\wñáéíóú])/gi, "$13D").replace(/(impresi[oó]n(?:es)?(?: en)?) (?:3|tres) de(?![\wñáéíóú])/gi, "$1 3D");
+  const F = fechas(norm(texto), ctx.hoy), n = F.n, ms = montos(n.replace(/\b3d\b/g, "xx")), out = [];
   if (!ms.length) return out;
   // Corta la frase en un pedazo por cada monto
   const cortes = [0];
@@ -177,10 +200,23 @@ function interpretar(texto, ctx) {
   const segs = ms.map((m, i) => ({ m, a: cortes[i], b: cortes[i + 1], n: n.slice(cortes[i], cortes[i + 1]) }));
   const pagos = segs.map(s => pagoDe(s.n, ctx)), dichos = pagos.filter(Boolean);
   let fecha = null, tipo = null, quien = null;
+  // "En <billetera>: me pasaron 500 y gasté 80" → lo que se dice al comienzo vale para toda la frase
+  const enc = billeteraDe(segs[0].n, ctx), verbo = segs[0].n.search(new RegExp(V_GASTO.source + "|" + RE_ENTRA.source));
+  const cabeza = enc && enc.i <= 1 + segs[0].n.search(/\S/) + 12 && enc.i < segs[0].m.i && (verbo < 0 || enc.i < verbo) ? enc.b : ctx.bil || null;
+  const porId = id => (ctx.empr || []).find(e => e.id === id);
   segs.forEach((s, i) => {
     const fs = F.out.filter(f => f.i >= s.a && f.i < s.b); if (fs.length) fecha = fs[0].d;
-    let t = tipoDe(s.n, ctx); if (t.tipo === "gasto" && !t.seguro && tipo && tipo.tipo !== "gasto") t = tipo; tipo = t;
-    const x = { tipo: t.tipo, monto: s.m.v, fecha: fecha || ctx.hoy, avisos: [], det: "" };
+    const dicha = billeteraDe(s.n, ctx); let b = dicha ? dicha.b : cabeza, sueldo = false;
+    if (b && ctx.kind === "hogar") b = "personal"; else if (b === "" && ctx.kind === "hogar") b = "personal";
+    let t = null; let eb = porId(b);
+    // "Me pagó <quien me da la plata>" es mi sueldo, no plata para manejar
+    if (eb && eb.encargo && /\bme pag(o|aron)\b|\b(sueldo|salario|quincena|nomina)\b/.test(s.n) && !/\bcompras?\b/.test(s.n)) { sueldo = true; b = ""; t = { tipo: "ingreso", clase: "trabajo" }; }
+    else if (eb) { let op = opDe(s.n, eb), duda = false; if (!op) { if (tipo && tipo.tipo === "bil" && tipo.empr === b) op = tipo.op; else { op = "gasto"; duda = true; } } t = { tipo: "bil", op, empr: b, duda }; }
+    else if (b === "personal") t = { tipo: "personal" };
+    else { t = tipoDe(s.n, ctx); if (t.tipo === "gasto" && !t.seguro && tipo && tipo.tipo !== "gasto" && dicha === null && !(["bil", "personal"].includes(tipo.tipo) && categoria(s.n, ctx.cats, ctx.aprendido))) { t = tipo; if (t.empr) { b = t.empr; eb = porId(b); } } }
+    tipo = t;
+    const x = { tipo: t.tipo, monto: s.m.v, fecha: fecha || ctx.hoy, avisos: [], det: "", bil: b === null ? "" : b, txt: texto.slice(s.a, s.b).trim() };
+    if (sueldo) x.avisos.push("Lo puse como un pago tuyo. Si es plata para manejar o comprar, cambia la billetera.");
     if (s.m.supuesto) x.avisos.push("Entendí miles: revisa el monto.");
     // Lo que queda al quitar monto, forma de pago, fecha y verbos es el detalle
     const o = texto.slice(s.a, s.b).split(""); const borrar = (p, l) => { for (let z = p; z < p + l; z++) if (o[z] !== undefined) o[z] = " "; };
@@ -188,11 +224,19 @@ function interpretar(texto, ctx) {
     let m; RE_PAGO.lastIndex = 0; while ((m = RE_PAGO.exec(s.n))) borrar(m.index, m[0].length);
     const pg = pagos[i] || (dichos.length === 1 ? dichos[0] : null);
     if (pg && pg.frase) { const c = s.n.search(/\bcon\b/); if (c >= 0) borrar(c, s.n.length - c); }
-    const resto = o.join(""); x.det = mayus(pelar(resto));
+    (ctx.empr || []).filter(e => e.id === b || sueldo).forEach(e => { const re = reBil(e); while (re && (m = re.exec(s.n))) borrar(m.index, m[0].length); });
+    if (dicha && !dicha.b) { m = s.n.match(RE_PERS); if (m) borrar(m.index, m[0].length); } if (b === "hogar" && (m = s.n.match(RE_HOGAR))) borrar(m.index, m[0].length);
+    const resto = o.join("").replace(/^[\s:,.]+/, ""); x.det = mayus(pelar(resto));
+    if (x.tipo === "bil") {
+      x.op = t.op; x.empr = b; if (t.duda) x.avisos.push("No supe si entró o salió: revísalo."); if (["parte", "socio", "mepague", "devuelve"].includes(x.op)) x.det = "";
+      const cs = ctx.cuentas || [], ct = /\befectivo\b/.test(s.n) ? cs.find(c => c.efectivo) : nombrado(s.n, cs.filter(c => !c.efectivo), c => c.nombre);
+      x.cta = ct ? ct.id : x.op === "gasto" && pg && (ctx.tcs || []).some(c => c.id === pg.pago) ? "tc:" + pg.pago : (eb || {}).cta || "";
+      if (x.op === "gasto") x.fe = /factura electronica/.test(s.n) || !eb.encargo && !(ct && ct.efectivo);
+    }
     if (x.tipo === "gasto") {
       const c = categoria(norm(resto) + (/\b(casa|hogar)\b/.test(s.n) && USO_CASA.test(s.n) ? " " + s.n : ""), ctx.cats, ctx.aprendido); x.cat = c ? c.id : ""; x.catAdiv = x.cat;
-      if (!c) x.avisos.push("No supe en qué categoría va: elígela.");
-      if (ctx.kind === "personal") { x.pago = pg ? pg.pago : "deb"; x.fe = /factura electronica/.test(s.n); if (!pg) x.avisos.push("No dijiste cómo pagaste: puse débito."); else if (pg.duda) x.avisos.push(pg.duda); }
+      if (!c && b !== "hogar") x.avisos.push("No supe en qué categoría va: elígela.");
+      if (ctx.kind === "personal") { x.pago = pg ? pg.pago : "deb"; x.fe = /factura electronica/.test(s.n); if (!pg && b !== "hogar") x.avisos.push("No dijiste cómo pagaste: puse débito."); else if (pg && pg.duda) x.avisos.push(pg.duda); }
     }
     if (ctx.kind === "hogar") {
       const L = /\bluisa\b/.test(s.n), A = /\bandres\b/.test(s.n); if (L !== A) quien = L ? "L" : "A"; else if (/\b(yo|pague|gaste|compre|puse|meti)\b/.test(s.n)) quien = null;
@@ -201,16 +245,18 @@ function interpretar(texto, ctx) {
     if (t.cta) x.cta = t.cta;
     if (x.tipo === "aporte" || x.tipo === "retiro") x.det = x.tipo === "retiro" ? mayus(pelar(norm(resto) && resto.replace(/\b(del?|al?) (la |el )?(fondo|cuenta|reserva)( de)?( los| el)? (imprevistos?|ox[ií]geno|retiro|inversi[oó]n)/i, " ").replace(/\b(de |del |a )?(los )?(imprevistos?|ox[ií]geno)\b/i, " "))) : "";
     if (x.tipo === "ingreso") {
-      x.clase = t.clase; if (t.empr) x.empr = t.empr;
+      x.clase = t.clase;
       if (t.clase !== "prestamo") { const ct = /\befectivo\b/.test(s.n) ? (ctx.cuentas || []).find(c => c.efectivo) : nombrado(s.n, (ctx.cuentas || []).filter(c => !c.efectivo), c => c.nombre); if (ct) x.cuenta = ct.id; }
       if (t.clase === "reembolso") { const p = nombrado(s.n, ctx.prestamos, q => q.persona); x.prest = p ? p.id : ""; if (!p) x.avisos.push("¿Quién te devolvió la plata? Elígelo."); }
     }
     if (x.tipo === "abono") { x.deuda = t.deuda; if (!t.deuda) x.avisos.push("¿A cuál deuda fue? Elígela."); }
-    if (x.tipo === "emprgasto") x.empr = t.empr;
     if (x.tipo === "preste") {
       const r = resto.replace(/\s+/g, " "), nr = norm(r), q = nr.match(/\ba (.+?)(?= para | por | de |$)/), c = nr.match(/ (?:para|por) (.+)$/);
       x.persona = q ? mayus(pelar(r.slice(q.index + 2, q.index + 2 + q[1].length))) : ""; x.det = c ? mayus(pelar(r.slice(c.index + c[0].length - c[1].length))) : ""; if (!x.persona) x.avisos.push("¿A quién le prestaste?");
     }
+    // Con varias billeteras, si no se dijo cuál y no es claro, hay que elegirla
+    if (ctx.kind === "personal" && b === null && (ctx.empr || []).length && (x.tipo === "gasto" && !x.cat || x.tipo === "ingreso" && !/\bme pag(o|aron)\b|\b(sueldo|salario|quincena)\b/.test(s.n) && ["trabajo", "otro", "regalo"].includes(x.clase))) { x.bil = null; x.avisos = x.avisos.filter(a => !/categoría/.test(a)); x.avisos.unshift("¿De cuál billetera es? Tócala arriba."); }
+    if (b === "hogar") x.tipo = "hogar";
     if (x.fecha > ctx.hoy) x.avisos.push("La fecha es más adelante: revísala.");
     out.push(x);
   });
@@ -225,6 +271,7 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&a
 const pesos = n => "$" + String(Math.round(n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 const ctxt = () => Object.assign({ kind: APP.kind, hoy: iso(new Date()), yo: H ? localStorage.getItem("finanzasQuien") : APP.persona }, V.ctx());
 const EJ = H ? ["Pagué 180 mil de mercado", "Andrés pagó 95 mil de internet ayer", "Metimos 100 mil a imprevistos"]
+  : (V.ctx().empr || []).length ? (e => ["Gasté 45 mil en almuerzo con débito", `En ${e.nombre} me ${e.encargo ? "pasaron" : "entraron"} 300 mil y gasté 80 mil en materiales`, "Compré 60 mil de mercado para la casa"])(V.ctx().empr[0])
   : ["Gasté 45 mil en almuerzo con débito", "Ayer 12 mil en bus y 8 mil en un café, en efectivo", "Me pagaron 800 mil de una clase"];
 
 const css = document.createElement("style");
@@ -241,6 +288,7 @@ css.textContent = `#vozFab{position:fixed;right:16px;bottom:calc(84px + env(safe
 #vozTxt{width:100%;font:inherit;border:1.5px solid var(--soft);border-radius:12px;padding:10px;min-height:64px;resize:vertical;color:var(--ink)}
 .vzc{border:1.5px solid var(--soft);border-radius:16px;padding:12px;margin-top:12px}.vzc .t{display:flex;gap:8px;align-items:center}.vzc .t select{font-weight:700}
 .vzc .g{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.vzc label{font-size:12px;color:var(--muted);font-weight:600;display:flex;flex-direction:column;gap:3px;min-width:0}.vzc label.w{grid-column:1/-1}.vzc label.k{flex-direction:row;align-items:center;grid-column:1/-1;font-size:14px}
+.vzb{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.vzb button{border:1.5px solid var(--soft);background:#fff;color:var(--ink);border-radius:999px;padding:7px 12px;font:inherit;font-size:14px;font-weight:600;cursor:pointer}.vzb button.on{background:var(--pri);border-color:var(--pri);color:#fff}.vzb.f button{border-color:var(--warn)}
 .vzc input.money{width:100%;font-weight:800;font-size:17px}.vzc .av{background:var(--warnsoft);border-radius:10px;padding:6px 10px;font-size:13px;margin-top:8px}.vzc .er{background:var(--badsoft);border-radius:10px;padding:6px 10px;font-size:13px;margin-top:8px}
 #vozToast{position:fixed;left:50%;transform:translateX(-50%);bottom:150px;background:#1f2937;color:#fff;padding:10px 12px 10px 16px;border-radius:14px;font-size:14px;z-index:98;display:flex;gap:12px;align-items:center;width:max-content;max-width:92vw}#vozToast button{background:#fff;color:#1f2937;border:0;border-radius:10px;padding:8px 12px;font:inherit;font-weight:700;cursor:pointer}`;
 document.head.appendChild(css);
@@ -250,7 +298,7 @@ document.body.appendChild(fab);
 let el = null, rec = null, oyendo = false, items = [], grupo = 0;
 const $ = s => el && el.querySelector(s);
 const estado = t => { if (el) $("#vozEst").textContent = t; };
-function abrir() {
+function abrir(callado) {
   if (el) return; items = []; grupo = 0;
   el = document.createElement("div"); el.id = "vozPanel";
   el.innerHTML = `<div class="vz" role="dialog" aria-modal="true" aria-label="Anotar hablando"><div class="vh"><span>🎤 Anotar hablando</span><button class="btn small ghost" id="vozX">Cerrar</button></div>
@@ -264,7 +312,7 @@ function abrir() {
   el.addEventListener("click", e => { if (e.target === el && !items.length || e.target.id === "vozX") cerrar(); });
   el.addEventListener("keydown", e => { if (e.key === "Escape") cerrar(); });
   $("#vozVer").onclick = () => { parar(); acomodar(); };
-  if (Rec) { $("#vozMic").onclick = () => oyendo ? parar() : escuchar(); escuchar(); } else $("#vozTxt").focus();
+  if (Rec) { $("#vozMic").onclick = () => oyendo ? parar() : escuchar(); if (!callado) escuchar(); } else $("#vozTxt").focus();
 }
 function cerrar() { if (rec) { rec.onend = rec.onresult = rec.onerror = null; try { rec.abort(); } catch (e) {} } rec = null; oyendo = false; if (el) el.remove(); el = null; fab.focus(); }
 function parar() { if (rec && oyendo) try { rec.stop(); } catch (e) {} }
@@ -285,16 +333,32 @@ function acomodar() {
   const t = $("#vozTxt").value.trim(); if (!t) { estado("Primero di o escribe algo."); return; }
   leer(); const nuevos = interpretar(t, ctxt()).map(x => Object.assign(x, { g: grupo }));
   if (!nuevos.length) { estado("No escuché el valor. Dilo con el monto, por ejemplo: “" + EJ[0] + "”."); return; }
-  if (nuevos.some(x => x.tipo === "personal")) { estado("Los ingresos y lo que pones para la casa se anotan en tu app personal; de ahí llegan solos al Hogar."); if (nuevos.every(x => x.tipo === "personal")) return; }
-  else estado("Revisa y guarda:");
-  items = items.filter(x => x.g !== grupo).concat(nuevos.filter(x => x.tipo !== "personal")); pintar();
+  if (H) nuevos.forEach(x => { x.bil = x.tipo === "personal" ? "personal" : "hogar"; });
+  estado("Revisa y guarda:");
+  items = items.filter(x => x.g !== grupo).concat(nuevos); pintar();
+}
+// Pasar un registro a otra billetera
+function cambiarBil(x, b) {
+  const c = ctxt(), e = c.empr.find(y => y.id === b), entra = x.tipo === "ingreso" || x.tipo === "bil" && ["entra", "parte"].includes(x.op); x.error = ""; x.avisos = [];
+  if (b === "hogar" || b === "personal") x.tipo = b;
+  if (b === "hogar" && H) x.tipo = "gasto";
+  if (e) { x.op = entra ? "entra" : "gasto"; x.tipo = "bil"; x.empr = b; x.cta = x.cuenta || e.cta || ""; x.fe = !e.encargo; }
+  if (b === "" && !["ingreso", "gasto", "aporte", "retiro", "preste", "abono"].includes(x.tipo)) x.tipo = entra ? "ingreso" : "gasto";
+  if (x.tipo === "ingreso") x.clase = x.clase || "trabajo";
+  if (x.tipo === "gasto") { if (!x.cat) { const k = categoria(norm(x.det || x.txt), c.cats, c.aprendido); x.cat = x.catAdiv = k ? k.id : ""; } if (x.pago === undefined) x.pago = "deb"; if (H && !x.quien) x.quien = c.yo || "L"; }
+  x.bil = b;
+}
+function chips(x, i, c) {
+  const ent = x.tipo === "ingreso" || x.tipo === "bil" && ["entra", "parte"].includes(x.op);
+  const L = H ? [["hogar", "🏡 Hogar"], ["personal", "👤 Lo mío"]] : [["", "👤 Personal"], ...c.empr.map(e => [e.id, e.ico + " " + e.nombre]), ...(ent ? [] : [["hogar", "🏡 Hogar"]])];
+  return `<div class="vzb ${x.bil === null ? "f" : ""}" role="group" aria-label="¿De cuál billetera es?">${L.map(o => `<button type="button" data-b="${i}" data-v="${esc(o[0])}" class="${x.bil === o[0] ? "on" : ""}" aria-pressed="${x.bil === o[0]}">${esc(o[1])}</button>`).join("")}</div>`;
 }
 const op = (v, t, sel) => `<option value="${esc(v)}" ${v === sel ? "selected" : ""}>${esc(t)}</option>`;
 const campo = (i, k, t, h, w) => `<label class="${w ? "w" : ""}">${t}${h.replace("@", `data-i="${i}" data-k="${k}"`)}</label>`;
 const sel = (i, k, t, ops, w) => campo(i, k, t, `<select class="txt" @>${ops}</select>`, w);
 function pintar() {
   const c = ctxt(), TT = H ? [["gasto", "🧾 Gasto de la casa"], ["aporte", "⬆️ Meter a cimientos"], ["retiro", "⬇️ Usar de cimientos"]]
-    : [["gasto", "🧾 Gasto"], ["ingreso", "💵 Me entró plata"], ["aporte", "🌱 Ahorro"], ["retiro", "⬇️ Usé de mis cimientos"], ["preste", "🤝 Presté plata"], ...(c.deudas.length ? [["abono", "💳 Abono a deuda"]] : []), ...(c.empr.length ? [["emprgasto", "🏪 Gasto del negocio"]] : [])];
+    : [["gasto", "🧾 Gasto"], ["ingreso", "💵 Me entró plata"], ["aporte", "🌱 Ahorro"], ["retiro", "⬇️ Usé de mis cimientos"], ["preste", "🤝 Presté plata"], ...(c.deudas.length ? [["abono", "💳 Abono a deuda"]] : [])];
   const CT = [["imprevistos", "Imprevistos"], ["oxigeno", "Oxígeno"], ...(H ? [] : [["retiro", "Retiro"], ["inversion", "Inversión"]])];
   const card = (x, i) => { let f = "";
     if (x.tipo === "gasto") {
@@ -302,38 +366,60 @@ function pintar() {
       if (!H) { f += sel(i, "pago", "¿Cómo pagaste?", op("deb", "🏦 Débito o transferencia", x.pago) + op("", "💵 Efectivo", x.pago) + c.tcs.map(d => op(d.id, "💳 " + d.nombre, x.pago)).join("") + op("__tc", "💳 Otra tarjeta de crédito…", x.pago), 1);
         if (x.pago === "") f += `<label class="k"><input type="checkbox" data-i="${i}" data-k="fe" ${x.fe ? "checked" : ""}> 🧾 Pedí factura electrónica a mi nombre</label>`; }
     } else if (x.tipo === "ingreso") {
-      f += sel(i, "clase", "¿Qué fue?", [["trabajo", "💼 Pago por mi trabajo"], ["otro", "📈 Otro ingreso (venta, bono)"], ["regalo", "🎁 Regalo"], ["prestamo", "🏦 Me prestaron plata"], ...(c.empr.length ? [["empr", "🏪 Plata de un emprendimiento"]] : []), ...(c.prestamos.length ? [["reembolso", "↩️ Me devolvieron plata"]] : [])].map(o => op(o[0], o[1], x.clase)).join(""), 1);
+      f += sel(i, "clase", "¿Qué fue?", [["trabajo", "💼 Pago por mi trabajo"], ["otro", "📈 Otro ingreso (venta, bono)"], ["regalo", "🎁 Regalo"], ["prestamo", "🏦 Me prestaron plata"], ...(c.prestamos.length ? [["reembolso", "↩️ Me devolvieron plata"]] : [])].map(o => op(o[0], o[1], x.clase)).join(""), 1);
       if (x.clase === "reembolso") f += sel(i, "prest", "¿Quién?", `<option value="">— Elige —</option>` + c.prestamos.map(p => op(p.id, p.persona + " · " + p.concepto, x.prest)).join(""), 1);
       else if (c.pro) f += sel(i, "cuenta", "¿A qué cuenta llegó?", `<option value="">Sin decir</option>` + c.cuentas.map(y => op(y.id, (y.efectivo ? "💵 " : "🏦 ") + y.nombre, x.cuenta)).join(""), 1);
     } else if (x.tipo === "abono") f += sel(i, "deuda", "¿A cuál deuda?", `<option value="">— Elige —</option>` + c.deudas.map(d => op(d.id, d.nombre, x.deuda)).join(""), 1);
     else if (x.tipo === "preste") f += campo(i, "persona", "¿A quién?", `<input class="txt" @ value="${esc(x.persona)}">`, 1);
     else if (x.tipo === "aporte" || x.tipo === "retiro") f += sel(i, "cta", x.tipo === "aporte" ? "¿Para dónde?" : "¿De dónde?", (!H && x.tipo === "aporte" ? op("ahorro", "Ahorro del mes (págate primero)", x.cta) : "") + CT.map(o => op(o[0], o[1], x.cta)).join(""), 1);
-    if (x.tipo === "emprgasto" || (x.tipo === "ingreso" && x.clase === "empr")) f += sel(i, "empr", "¿Cuál emprendimiento?", c.empr.map(e => op(e.id, e.nombre, x.empr)).join(""), 1);
-    if (H && x.tipo !== "retiro") f += sel(i, "quien", x.tipo === "gasto" ? "¿Quién pagó?" : "¿Quién la puso?", op("L", "Luisa", x.quien) + op("A", "Andrés", x.quien), 1);
+    const eb = x.tipo === "bil" && c.empr.find(e => e.id === x.empr), otra = x.tipo === "hogar" || x.tipo === "personal";
+    if (eb) { f += sel(i, "cta", ["entra", "parte"].includes(x.op) ? "¿A qué cuenta llegó?" : "¿De qué cuenta salió?", `<option value="">Sin decir</option>` + c.cuentas.map(y => op(y.id, (y.efectivo ? "💵 " : "🏦 ") + y.nombre, x.cta)).join("") + (x.op === "gasto" ? c.tcs.map(d => op("tc:" + d.id, "💳 " + d.nombre, x.cta)).join("") : ""), 1);
+      if (x.op === "gasto") f += `<label class="k"><input type="checkbox" data-i="${i}" data-k="fe" ${x.fe ? "checked" : ""}> 🧾 La factura quedó a mi nombre</label>`; }
+    if (otra) f += `<div class="help" style="grid-column:1/-1;margin:0">Al guardar se abre ${H ? "tu app" : "el Hogar"} con esto listo para confirmar.</div>`;
+    if (H && !otra && x.tipo !== "retiro") f += sel(i, "quien", x.tipo === "gasto" ? "¿Quién pagó?" : "¿Quién la puso?", op("L", "Luisa", x.quien) + op("A", "Andrés", x.quien), 1);
     const conDet = !(H && x.tipo === "gasto") && x.tipo !== "abono" && x.tipo !== "aporte" && !(x.tipo === "ingreso" && x.clase === "reembolso");
     if (conDet) f += campo(i, "det", x.tipo === "ingreso" ? "¿De quién o de qué?" : "Detalle", `<input class="txt" @ value="${esc(x.det)}">`, 1);
-    return `<div class="vzc"><div class="t"><select class="txt" data-i="${i}" data-k="tipo" aria-label="Qué es">${TT.map(o => op(o[0], o[1], x.tipo)).join("")}</select><button class="btn x" data-q="${i}" aria-label="Quitar">✕</button></div>
+    return `<div class="vzc">${H || c.empr.length || x.bil ? chips(x, i, c) : ""}<div class="t">${otra ? `<b style="flex:1">${H ? "👤 Va para lo mío" : "🏡 Va para el Hogar"}</b>` : eb ? `<select class="txt" data-i="${i}" data-k="op" aria-label="Qué pasó">${eb.ops.map(o => op(o[0], o[1], x.op)).join("")}</select>` : `<select class="txt" data-i="${i}" data-k="tipo" aria-label="Qué es">${TT.map(o => op(o[0], o[1], x.tipo)).join("")}</select>`}<button class="btn x" data-q="${i}" aria-label="Quitar">✕</button></div>
      <div class="g">${campo(i, "monto", "Valor", `<input class="money" inputmode="numeric" @ value="${pesos(x.monto)}">`)}${campo(i, "fecha", "Fecha", `<input class="txt" type="date" @ value="${x.fecha}">`)}${f}</div>
      ${x.avisos.length ? `<div class="av">👀 ${x.avisos.map(esc).join(" ")}</div>` : ""}${x.error ? `<div class="er">⚠️ ${esc(x.error)}</div>` : ""}</div>`; };
   $("#vozEj").style.display = items.length ? "none" : "";
   $("#vozItems").innerHTML = items.map(card).join("") + (items.length ? `<button class="btn" id="vozOk" style="width:100%;margin-top:12px;padding:14px;font-size:16px">✅ Guardar${items.length > 1 ? " los " + items.length : ""}</button>` : "");
   el.querySelectorAll("[data-k]").forEach(e => e.addEventListener("change", () => { leer(); const x = items[+e.dataset.i], k = e.dataset.k; x.error = "";
     if (k === "tipo") { x.avisos = []; if (x.tipo === "ingreso" && !x.clase) x.clase = "trabajo"; if (x.tipo === "gasto") { x.cat = x.cat || ""; if (x.pago === undefined) x.pago = "deb"; } if ((x.tipo === "aporte" || x.tipo === "retiro")) x.cta = H || x.tipo === "retiro" ? "imprevistos" : "ahorro"; }
-    if ((x.tipo === "emprgasto" || x.clase === "empr") && !x.empr) x.empr = (c.empr[0] || {}).id;
-    if (["tipo", "clase", "pago"].includes(k)) pintar(); }));
+    if (["tipo", "clase", "pago", "op"].includes(k)) pintar(); }));
+  el.querySelectorAll("[data-b]").forEach(b => b.onclick = () => { leer(); cambiarBil(items[+b.dataset.b], b.dataset.v); pintar(); });
   el.querySelectorAll("[data-q]").forEach(b => b.onclick = () => { leer(); items.splice(+b.dataset.q, 1); pintar(); });
   if (items.length) $("#vozOk").onclick = guardar;
 }
 // Pasa lo que está en pantalla a los registros
-function leer() { if (el) el.querySelectorAll("#vozItems [data-k]").forEach(e => { const x = items[+e.dataset.i]; if (x) x[e.dataset.k] = e.type === "checkbox" ? e.checked : e.dataset.k === "monto" ? +e.value.replace(/\D/g, "") : e.value; }); }
+function leer() { if (el) el.querySelectorAll("#vozItems [data-k]").forEach(e => { const x = items[+e.dataset.i]; if (x && e.dataset.k === "cat" && e.selectedOptions[0]) x.catN = e.selectedOptions[0].text; if (x) x[e.dataset.k] = e.type === "checkbox" ? e.checked : e.dataset.k === "monto" ? +e.value.replace(/\D/g, "") : e.value; }); }
 function falta(x) {
-  if (!x.monto) return "Falta el valor."; if (!x.fecha) return "Falta la fecha.";
+  if (!H && x.bil === null) return "Elige de cuál billetera es."; if (!x.monto) return "Falta el valor."; if (!x.fecha) return "Falta la fecha.";
   if (x.tipo === "gasto" && !x.cat) return "Elige la categoría."; if (x.tipo === "abono" && !x.deuda) return "Elige la deuda.";
   if (x.tipo === "preste" && !x.persona.trim()) return "Escribe a quién le prestaste."; if (x.tipo === "ingreso" && x.clase === "reembolso" && !x.prest) return "Elige quién te devolvió la plata."; return "";
 }
+// Pasa registros a la otra app (Hogar ↔ personal), donde se confirman con sus propias categorías
+async function pasar(L) {
+  const quien = localStorage.getItem("finanzasQuien"), a = H ? (quien === "A" ? "andres" : "luisa") : "hogar";
+  const d = L.map(x => ({ t: x.txt || x.det, m: x.monto, f: x.fecha, d: x.det }));
+  estado("Abriendo " + (H ? "tu app" : "el Hogar") + "…"); if (raiz.Nube && raiz.Nube.ya) await raiz.Nube.ya();
+  location.href = a + ".html#voz=" + encodeURIComponent(JSON.stringify(d));
+}
+function recibir() {
+  const h = location.hash.match(/^#voz=(.+)/); if (!h) return; history.replaceState(null, "", location.pathname);
+  let d; try { d = JSON.parse(decodeURIComponent(h[1])); } catch (e) { return; } if (!Array.isArray(d)) return;
+  const c = ctxt(); abrir(true); items = d.slice(0, 20).map(r => { const m = Math.round(+r.m) || 0, f = /^\d{4}-\d\d-\d\d$/.test(r.f) ? r.f : c.hoy, det = String(r.d || "");
+    const x = interpretar(String(r.t || ""), c)[0] || { tipo: H ? "gasto" : "ingreso", clase: "trabajo", avisos: [], txt: det, det, bil: "" };
+    Object.assign(x, { monto: m, fecha: f, det, g: -1 }); if (H ? x.tipo === "personal" : x.tipo === "hogar") cambiarBil(x, H ? "hogar" : ""); if (H) x.bil = "hogar"; return x; });
+  $("#vozTxt").value = ""; estado("Esto viene de " + (H ? "tu app" : "el Hogar") + ". Revisa y guarda:"); pintar();
+}
 function guardar() {
-  parar(); leer(); items.forEach(x => { if (x.tipo === "preste") x.persona = x.persona || ""; x.error = falta(x); });
+  parar(); leer();
+  // Si la nube trajo otras categorías mientras se revisaba, las busca por nombre
+  const cc = ctxt().cats; items.forEach(x => { if (x.tipo === "gasto" && x.cat && x.cat !== "__otro" && !cc.some(y => y.id === x.cat)) { const y = cc.find(z => (z.grupo ? z.grupo + " · " : "") + z.nombre === x.catN); x.cat = y ? y.id : ""; } });
+  items.forEach(x => { if (x.tipo === "preste") x.persona = x.persona || ""; x.error = falta(x); });
   if (items.some(x => x.error)) { pintar(); return; }
+  const fuera = items.filter(x => x.tipo === "hogar" || x.tipo === "personal"); items = items.filter(x => !fuera.includes(x));
   const antes = JSON.stringify(APP.get()), cats = ctxt().cats, ok = [], quedan = [];
   items.forEach(x => { let e; try { e = V.guardar(x); } catch (z) { console.warn(z); e = "No se pudo guardar."; } if (e) { x.error = e; quedan.push(x); } else ok.push(x); });
   // Si corrigió la categoría, recuerda esas palabras para la próxima
@@ -343,7 +429,7 @@ function guardar() {
   if (ok.length) aviso("✅ " + (ok.length > 1 ? ok.length + " registros guardados" : "Guardado: " + pesos(ok[0].monto)), () => {
     if (JSON.stringify(Object.assign({}, APP.get(), { tab: "", actual: "" })) !== JSON.stringify(Object.assign(JSON.parse(despues), { tab: "", actual: "" }))) { aviso("Ya hubo otros cambios. Bórralo desde su pestaña."); return; }
     APP.set(JSON.parse(antes)); if (raiz.Nube) raiz.Nube.push(); aviso("↩️ Deshecho"); });
-  items = quedan; if (quedan.length) pintar(); else cerrar();
+  items = quedan; if (quedan.length) { items = items.concat(fuera); pintar(); } else if (fuera.length) pasar(fuera); else cerrar();
 }
 let tt = null;
 function aviso(t, deshacer) {
@@ -352,5 +438,6 @@ function aviso(t, deshacer) {
   if (deshacer) { const b = document.createElement("button"); b.textContent = "Deshacer"; b.onclick = deshacer; a.appendChild(b); }
   document.body.appendChild(a); tt = setTimeout(() => a.remove(), deshacer ? 10000 : 4000);
 }
-fab.onclick = abrir;
+fab.onclick = () => abrir();
+recibir(); addEventListener("hashchange", recibir);
 })(typeof window !== "undefined" ? window : globalThis);
