@@ -335,7 +335,20 @@ function acomodar() {
   if (!nuevos.length) { estado("No escuché el valor. Dilo con el monto, por ejemplo: “" + EJ[0] + "”."); return; }
   if (H) nuevos.forEach(x => { x.bil = x.tipo === "personal" ? "personal" : "hogar"; });
   estado("Revisa y guarda:");
-  items = items.filter(x => x.g !== grupo).concat(nuevos); pintar();
+  // Si se vuelve a acomodar el mismo dictado, primero vuelve lo que ese dictado había reemplazado
+  let previos = items.flatMap(x => x.g !== grupo ? [x] : x.antes || []);
+  nuevos.forEach((x, i) => {
+    // Repetir un gasto en otro dictado es corregirlo: queda el último. Dentro de la misma frase pueden ser dos: quedan y se avisa.
+    const y = previos.find(p => !p.dos && mismo(p, x)); if (y) { x.antes = [y]; previos = previos.filter(p => p !== y); }
+    x.rep = nuevos.slice(0, i).some(p => mismo(p, x));
+  });
+  items = previos.concat(nuevos); pintar();
+}
+const entraPlata = x => x.tipo === "ingreso" || x.tipo === "bil" && ["entra", "parte"].includes(x.op);
+// ¿Parece el mismo registro dicho dos veces? Mismo valor, fecha y detalle, aunque cambie la billetera
+function mismo(a, b) {
+  if (a.monto !== b.monto || a.fecha !== b.fecha || entraPlata(a) !== entraPlata(b) || (a.persona || "") !== (b.persona || "") || (a.quien || "") !== (b.quien || "")) return false;
+  const A = palabras(a.det).map(raizPal), B = palabras(b.det).map(raizPal), [c, l] = A.length < B.length ? [A, B] : [B, A]; return c.every(w => l.includes(w));
 }
 // Pasar un registro a otra billetera
 function cambiarBil(x, b) {
@@ -381,6 +394,7 @@ function pintar() {
     if (conDet) f += campo(i, "det", x.tipo === "ingreso" ? "¿De quién o de qué?" : "Detalle", `<input class="txt" @ value="${esc(x.det)}">`, 1);
     return `<div class="vzc">${H || c.empr.length || x.bil ? chips(x, i, c) : ""}<div class="t">${otra ? `<b style="flex:1">${H ? "👤 Va para lo mío" : "🏡 Va para el Hogar"}</b>` : eb ? `<select class="txt" data-i="${i}" data-k="op" aria-label="Qué pasó">${eb.ops.map(o => op(o[0], o[1], x.op)).join("")}</select>` : `<select class="txt" data-i="${i}" data-k="tipo" aria-label="Qué es">${TT.map(o => op(o[0], o[1], x.tipo)).join("")}</select>`}<button class="btn x" data-q="${i}" aria-label="Quitar">✕</button></div>
      <div class="g">${campo(i, "monto", "Valor", `<input class="money" inputmode="numeric" @ value="${pesos(x.monto)}">`)}${campo(i, "fecha", "Fecha", `<input class="txt" type="date" @ value="${x.fecha}">`)}${f}</div>
+     ${x.antes ? `<div class="av">🔁 Ya habías dicho este registro: quedó solo el último. ¿Son dos distintos? <button type="button" class="btn small ghost" data-dos="${i}">Dejar los dos</button></div>` : ""}${x.rep ? `<div class="av">🔁 Se parece al de arriba. Si es el mismo, quítalo. <button type="button" class="btn small ghost" data-q="${i}">Quitar este</button></div>` : ""}
      ${x.avisos.length ? `<div class="av">👀 ${x.avisos.map(esc).join(" ")}</div>` : ""}${x.error ? `<div class="er">⚠️ ${esc(x.error)}</div>` : ""}</div>`; };
   $("#vozEj").style.display = items.length ? "none" : "";
   $("#vozItems").innerHTML = items.map(card).join("") + (items.length ? `<button class="btn" id="vozOk" style="width:100%;margin-top:12px;padding:14px;font-size:16px">✅ Guardar${items.length > 1 ? " los " + items.length : ""}</button>` : "");
@@ -388,6 +402,7 @@ function pintar() {
     if (k === "tipo") { x.avisos = []; if (x.tipo === "ingreso" && !x.clase) x.clase = "trabajo"; if (x.tipo === "gasto") { x.cat = x.cat || ""; if (x.pago === undefined) x.pago = "deb"; } if ((x.tipo === "aporte" || x.tipo === "retiro")) x.cta = H || x.tipo === "retiro" ? "imprevistos" : "ahorro"; }
     if (["tipo", "clase", "pago", "op"].includes(k)) pintar(); }));
   el.querySelectorAll("[data-b]").forEach(b => b.onclick = () => { leer(); cambiarBil(items[+b.dataset.b], b.dataset.v); pintar(); });
+  el.querySelectorAll("[data-dos]").forEach(b => b.onclick = () => { leer(); const i = +b.dataset.dos, x = items[i], a = x.antes; a.forEach(y => { y.dos = true; }); delete x.antes; items.splice(i, 0, ...a); pintar(); });
   el.querySelectorAll("[data-q]").forEach(b => b.onclick = () => { leer(); items.splice(+b.dataset.q, 1); pintar(); });
   if (items.length) $("#vozOk").onclick = guardar;
 }
