@@ -418,7 +418,8 @@ function calc(k){
 }
 
 /* ---------- vistas ---------- */
-const ctaSel=(id,ph)=>`<select class="txt" id="${id}"><option value="">${ph}</option>${S.cuentas.map(c=>`<option value="${c.id}">${c.efectivo?"💵":"🏦"} ${esc(c.nombre)}</option>`).join("")}<option value="__new">➕ Agregar otra cuenta…</option></select>`;
+const ctaSel=(id,ph,luego)=>`<select class="txt" id="${id}"><option value="">${ph}</option>${S.cuentas.map(c=>`<option value="${c.id}">${c.efectivo?"💵":"🏦"} ${esc(c.nombre)}</option>`).join("")}${luego?`<option value="__luego">🤷 No sé todavía</option>`:""}<option value="__new">➕ Agregar otra cuenta…</option></select>`;
+let llegoId=""; // ingreso esperado que se está marcando como recibido
 const esEfectivo=i=>{const c=i.cuentaId&&S.cuentas.find(x=>x.id===i.cuentaId);return !!(c&&c.efectivo);};
 const quienes=()=>{const set=new Set();Object.values(S.meses).forEach(m=>m.ingresos.forEach(i=>{if(i.quien)set.add(i.quien.trim());}));return [...set].sort();};
 const mi=(p,v,dis)=>`<input class="money" inputmode="numeric" data-p="${p}" value="$${miles(v)}" ${dis?"disabled":""}>`;
@@ -513,10 +514,11 @@ function ingresos(k,m,c,dis){
    <input class="money" id="inMonto" inputmode="numeric" placeholder="$ Monto">
    <label id="inPresuL" class="hidden" style="font-size:14px"><input type="checkbox" id="inPresu"> Usar esta plata para vivir este mes (contarla en mi presupuesto)</label>
    <input class="txt" id="inFecha" type="date" value="${fechaDef(k)}">
-   ${pro?`<input class="txt" id="inQuien" list="dlQuien" placeholder="¿Quién consignó?"><datalist id="dlQuien">${quienes().map(q=>`<option value="${esc(q)}">`).join("")}</datalist>${ctaSel("inCuenta","¿A qué cuenta llegó?")}<input class="money" id="inRet" inputmode="numeric" placeholder="Retención (si hubo)">`:""}
+   ${ctaSel("inCuenta","¿A qué cuenta llegó?",true)}
+   ${pro?`<input class="txt" id="inQuien" list="dlQuien" placeholder="¿Quién consignó?"><datalist id="dlQuien">${quienes().map(q=>`<option value="${esc(q)}">`).join("")}</datalist><input class="money" id="inRet" inputmode="numeric" placeholder="Retención (si hubo)">`:""}
    <button class="btn" data-act="addIng">Guardar</button></div></div>`}
   <div class="card"><h2>🗓️ Lo que espero que me entre en ${nombreMes(k)}</h2><p class="help">Anota lo que te van a pagar y todavía no llega. <b>Seguro</b> (fijo, como un sueldo) cuenta para planear el mes. Si <b>no hay seguridad del pago</b>, no cuenta: si llega, mejor. Así planeas con lo que es seguro, como dice la asesoría, y lo extra va a tus prioridades. Cuando te paguen, toca ✓ Llegó.</p>
-   ${(m.esperados||[]).map(e=>`<div class="mv"><div class="ic">${e.seguro?"✅":"🤞"}</div><div class="tx"><b>${esc(e.concepto||"Ingreso esperado")}</b><small>${esc(e.fecha||"")} · ${e.seguro?"seguro":"no hay seguridad del pago, no cuenta para planear"}</small></div><b>${fmt(e.monto)}</b>${dis?"":`<button class="btn small" data-llego="${e.id}">✓ Llegó</button><button class="btn x" data-delesp="${e.id}">✕</button>`}</div>`).join("")||`<p class="help">Nada anotado.</p>`}
+   ${(m.esperados||[]).map(e=>`<div class="mv"><div class="ic">${e.seguro?"✅":"🤞"}</div><div class="tx"><b>${esc(e.concepto||"Ingreso esperado")}</b><small>${esc(e.fecha||"")} · ${e.seguro?"seguro":"no hay seguridad del pago, no cuenta para planear"}</small></div><b>${fmt(e.monto)}</b>${dis?"":`<button class="btn small" data-llego="${e.id}">✓ Llegó</button><button class="btn x" data-delesp="${e.id}">✕</button>`}</div>${!dis&&llegoId===e.id?`<div class="form" style="margin-bottom:10px"><input class="money" id="llMonto" inputmode="numeric" value="$${miles(e.monto)}" aria-label="¿Cuánto llegó?"><input class="txt" id="llFecha" type="date" value="${k===hoyMes()?hoy():esc(e.fecha||fechaDef(k))}" aria-label="¿Qué día llegó?">${ctaSel("llCuenta","¿A qué cuenta llegó?",true)}<button class="btn" data-act="llegoOk">Guardar</button></div>`:""}`).join("")||`<p class="help">Nada anotado.</p>`}
    ${dis?"":`<div class="form" style="margin-top:8px"><input class="txt" id="esConcepto" placeholder="¿De qué? (ej. Contrato, quincena)"><input class="money" id="esMonto" inputmode="numeric" placeholder="$ ¿Cuánto?"><input class="txt" id="esFecha" type="date" value="${fechaDef(k)}">
     <select class="txt" id="esSeguro"><option value="1">✅ Seguro (fijo)</option><option value="">🤞 Probable (no hay seguridad del pago)</option></select><button class="btn ghost" data-act="addEsp">Anotar</button></div>`}
    <div class="row" style="margin-top:6px"><span>Ya me entró</span><b>${fmt(c.ing)}</b></div>
@@ -524,7 +526,7 @@ function ingresos(k,m,c,dis){
    <div class="row"><span><b>Planeo el mes con</b></span><b>${fmt(c.ref)}</b></div>
    ${c.espP?`<div class="row"><span>🤞 Si llega lo que no es seguro, sería además</span><b>${fmt(c.espP)}</b></div>`:""}
    ${!c.ing&&!c.espS&&c.b3?`<p class="help" style="margin:4px 0 0">Como no hay nada seguro, se usa tu promedio de los últimos 3 meses.</p>`:""}</div>
-  <div class="card"><h2>Lo que entró este mes</h2>${sinCuentaUI(k)}${list.length?list.map(i=>`<div class="mv"><div class="ic ${cuenta(i)?"in":""}">${(CLASES[i.clase||"trabajo"]||CLASES.trabajo)[0]}</div><div class="tx"><b>${esc(i.concepto||(CLASES[i.clase||"trabajo"]||CLASES.trabajo)[1])}${cuentaReal(i)?"":i.presu?" · no es ingreso, pero la uso este mes":" · no es ingreso"}</b>${i.clase==="empr"?`<small>👛 ${esc((S.empr.find(e=>e.id===i.emprId)||{nombre:"?"}).nombre)}</small>`:""}${!cuentaReal(i)&&["regalo","prestamo"].includes(i.clase)&&!dis?`<button class="btn small ghost" data-presu="${i.id}" style="margin-left:6px">${i.presu?"No usarla":"Usarla este mes"}</button>`:""}<small>${esc(i.fecha)} · ${quincena(i.fecha)}ª quincena${pro&&i.quien?" · consignó "+esc(i.quien):""}${pro&&i.cuenta?" · "+esc(i.cuenta):""}${pro&&i.ret?" · retención "+fmt(i.ret):""}</small></div><b class="${cuenta(i)?"pos":""}">${fmt(i.monto)}</b>${dis?"":`<button class="btn x" data-deling="${i.id}">✕</button>`}</div>`).join(""):`<p class="help">Aún no hay pagos registrados.</p>`}</div>`;
+  <div class="card"><h2>Lo que entró este mes</h2>${sinCuentaUI(k)}${list.length?list.map(i=>`<div class="mv"><div class="ic ${cuenta(i)?"in":""}">${(CLASES[i.clase||"trabajo"]||CLASES.trabajo)[0]}</div><div class="tx"><b>${esc(i.concepto||(CLASES[i.clase||"trabajo"]||CLASES.trabajo)[1])}${cuentaReal(i)?"":i.presu?" · no es ingreso, pero la uso este mes":" · no es ingreso"}</b>${i.clase==="empr"?`<small>👛 ${esc((S.empr.find(e=>e.id===i.emprId)||{nombre:"?"}).nombre)}</small>`:""}${!cuentaReal(i)&&["regalo","prestamo"].includes(i.clase)&&!dis?`<button class="btn small ghost" data-presu="${i.id}" style="margin-left:6px">${i.presu?"No usarla":"Usarla este mes"}</button>`:""}<small>${esc(i.fecha)} · ${quincena(i.fecha)}ª quincena${pro&&i.quien?" · consignó "+esc(i.quien):""}${i.cuenta?" · "+esc(i.cuenta):""}${pro&&i.ret?" · retención "+fmt(i.ret):""}</small></div><b class="${cuenta(i)?"pos":""}">${fmt(i.monto)}</b>${dis?"":`<button class="btn x" data-deling="${i.id}">✕</button>`}</div>`).join(""):`<p class="help">Aún no hay pagos registrados.</p>`}</div>`;
 }
 
 function gastos(k,m,c,dis){
@@ -890,7 +892,7 @@ function bind(){
   Q("input[data-tasa]",e=>{S.deudas.find(x=>x.id===e.dataset.tasa).tasa=parseFloat(String(e.value).replace(",","."))||0;up();},"change");
   Q("input[data-cat]",e=>{M().cats.find(x=>x.id===e.dataset.cat).nombre=e.value;save();},"change");
   Q("input[data-deu]",e=>{S.deudas.find(x=>x.id===e.dataset.deu).nombre=e.value;save();},"change");
-  Q("#inCuenta,#dCuenta",e=>{if(e.value!=="__new")return;const n=(prompt("Nombre de la cuenta (ej. Bancolombia ahorros, Nequi, Daviplata):")||"").trim();
+  Q("#inCuenta,#dCuenta,#llCuenta",e=>{if(e.value!=="__new")return;const n=(prompt("Nombre de la cuenta (ej. Bancolombia ahorros, Nequi, Daviplata):")||"").trim();
     if(!n){e.value="";return;}const c={id:uid(),nombre:n,saldo:0};S.cuentas.push(c);save();const o=document.createElement("option");o.value=c.id;o.textContent="🏦 "+n;e.insertBefore(o,e.lastElementChild);e.value=c.id;},"change");
   Q("input[data-ctapara]",e=>{S.cuentas.find(x=>x.id===e.dataset.ctapara).para=e.value;save();},"change");
   Q("input[data-ctan]",e=>{S.cuentas.find(x=>x.id===e.dataset.ctan).nombre=e.value;save();},"change");
@@ -920,12 +922,7 @@ function bind(){
   Q("select[data-asig]",e=>{const i=M().ingresos.find(x=>x.id===e.dataset.asig),c=S.cuentas.find(x=>x.id===e.value);if(!i||!e.value)return;
     if(c){c.saldo+=i.monto;i.cuentaId=c.id;i.cuenta=c.nombre;i.sumoCta=true;}else i.enSaldo=true;up();},"change");
   Q("[data-delesp]",e=>{const m=M();m.esperados=(m.esperados||[]).filter(x=>x.id!==e.dataset.delesp);up();});
-  Q("[data-llego]",e=>{const m=M(),x=(m.esperados||[]).find(y=>y.id===e.dataset.llego);if(!x)return;
-    const v=prompt("¿Cuánto llegó? (si fue distinto, cámbialo)","$"+miles(x.monto));if(v===null)return;const monto=parse(v)||x.monto;
-    const fd=hoy().slice(0,7)===S.actual?hoy():x.fecha;let f=prompt("¿Qué día llegó? (año-mes-día)",fd);if(f===null)return;f=/^\d{4}-\d{2}-\d{2}$/.test(f.trim())?f.trim():fd;
-    const mm=S.meses[f.slice(0,7)]||m;
-    mm.ingresos.push({id:uid(),clase:"trabajo",fijo:x.seguro?{concepto:x.concepto,monto:x.monto,fecha:x.fecha,seguro:true}:undefined,concepto:x.concepto||"Pago",monto,fecha:f,quien:"",cuentaId:"",cuenta:"",ret:0});
-    m.esperados=m.esperados.filter(y=>y!==x);up();alert("Listo: se anotó en lo que te entró en "+nombreMes(mm===m?S.actual:f.slice(0,7))+", con "+fmt(monto)+" y fecha "+f+".");});
+  Q("[data-llego]",e=>{llegoId=llegoId===e.dataset.llego?"":e.dataset.llego;render();});
   const CT=id=>contratos().find(x=>x.id===id);
   Q("input[data-ctn]",e=>{const c=CT(e.dataset.ctn);c.nombre=e.value.trim()||c.nombre;up();},"change");
   Q("input[data-ctv]",e=>{CT(e.dataset.ctv).valor=parse(e.value);up();},"change");
@@ -981,19 +978,25 @@ function bind(){
   Q("#emTipo",()=>verFact(),"change");
   Q("#blNombre",e=>{const x=S.empr.find(y=>y.id===bil);if(x&&e.value.trim()){x.nombre=e.value.trim();up();}},"change");
   Q("#blTipo",e=>{const x=S.empr.find(y=>y.id===bil);if(x){ponTipo(x,e.value);up();}},"change");
-  Q("[data-delprest]",e=>{if(confirm("¿Borrar este registro y sus pagos?")){S.prestamos=S.prestamos.filter(x=>x.id!==e.dataset.delprest);S.cobros=S.cobros.filter(c=>c.prestamoId!==e.dataset.delprest);save();render();}});
+  Q("[data-delprest]",e=>{if(confirm("¿Borrar este registro y sus pagos?")){S.cobros.filter(c=>c.prestamoId===e.dataset.delprest&&c.cuentaId).forEach(c=>{const ct=S.cuentas.find(y=>y.id===c.cuentaId);if(ct)ct.saldo-=c.monto;});S.prestamos=S.prestamos.filter(x=>x.id!==e.dataset.delprest);S.cobros=S.cobros.filter(c=>c.prestamoId!==e.dataset.delprest);save();render();}});
 }
 const val=id=>document.getElementById(id)?document.getElementById(id).value:"";
 function act(a){
   const k=S.actual,m=M();
   if(a==="reabrir"){if(confirm("¿Reabrir "+nombreMes(k)+"? Al terminar, ciérralo otra vez.")){m.cerrado=false;save();render();}return;}
   if(a==="addIng"){const monto=parse(val("inMonto"));if(!monto){alert("Escribe el monto.");return;}const clase=val("inClase")||"trabajo";
-    if(clase==="reembolso"){const p=S.prestamos.find(x=>x.id===val("inPrest"));if(!p)return;S.cobros.push({id:uid(),prestamoId:p.id,monto,fecha:val("inFecha")||fechaDef(k)});save();render();alert("Listo: "+p.persona+" ahora te debe "+fmt(pendiente(p))+". No se contó como ingreso.");return;}
+    if(clase!=="traslado"&&!val("inCuenta")){alert("Elige a qué cuenta llegó la plata, o Efectivo.");return;}
+    const ctaIn=S.cuentas.find(c=>c.id===val("inCuenta"));
+    if(clase==="reembolso"){const p=S.prestamos.find(x=>x.id===val("inPrest"));if(!p)return;if(ctaIn)ctaIn.saldo+=monto;S.cobros.push({id:uid(),cuentaId:ctaIn?ctaIn.id:undefined,prestamoId:p.id,monto,fecha:val("inFecha")||fechaDef(k)});save();render();alert("Listo: "+p.persona+" ahora te debe "+fmt(pendiente(p))+". No se contó como ingreso.");return;}
     if(clase==="prestamo"){const quien=val("inConcepto").trim()||prompt("¿Quién te prestó?")||"Alguien";S.deudas.push({id:uid(),nombre:"Préstamo de "+quien,saldoIni:monto,tasa:0,cuota:0});alert("Listo: se creó la deuda \"Préstamo de "+quien+"\" en la pestaña Deudas. Ponle el interés y la cuota si tiene.");}
     if(clase==="empr"&&!S.empr.find(x=>x.id===val("inEmpr"))){alert("Elige la billetera.");return;}
     const presu=["regalo","prestamo"].includes(clase)&&document.getElementById("inPresu")&&document.getElementById("inPresu").checked;
-    const ctaIn=S.cuentas.find(c=>c.id===val("inCuenta"));if(ctaIn&&clase!=="traslado")ctaIn.saldo+=monto;
-    m.ingresos.push({id:uid(),clase,sumoCta:ctaIn&&clase!=="traslado"?true:undefined,presu:presu||undefined,emprId:clase==="empr"?val("inEmpr"):undefined,concepto:val("inConcepto")||(clase==="empr"?(S.empr.find(x=>x.id===val("inEmpr"))||{}).nombre:""),monto,fecha:val("inFecha")||fechaDef(k),quien:val("inQuien"),cuentaId:val("inCuenta"),cuenta:((S.cuentas.find(c=>c.id===val("inCuenta"))||{}).nombre||""),ret:parse(val("inRet"))});}
+    if(ctaIn&&clase!=="traslado")ctaIn.saldo+=monto;
+    m.ingresos.push({id:uid(),clase,sumoCta:ctaIn&&clase!=="traslado"?true:undefined,presu:presu||undefined,emprId:clase==="empr"?val("inEmpr"):undefined,concepto:val("inConcepto")||(clase==="empr"?(S.empr.find(x=>x.id===val("inEmpr"))||{}).nombre:""),monto,fecha:val("inFecha")||fechaDef(k),quien:val("inQuien"),cuentaId:ctaIn?ctaIn.id:"",cuenta:ctaIn?ctaIn.nombre:"",ret:parse(val("inRet"))});}
+  else if(a==="llegoOk"){const x=(m.esperados||[]).find(y=>y.id===llegoId);if(!x)return;const monto=parse(val("llMonto")),f=val("llFecha")||x.fecha||fechaDef(k);if(!monto){alert("Escribe el monto.");return;}
+    if(!val("llCuenta")){alert("Elige a qué cuenta llegó la plata, o Efectivo.");return;}const ct=S.cuentas.find(c=>c.id===val("llCuenta")),mm=S.meses[f.slice(0,7)]||m;if(mm.cerrado){alert(nombreMes(f.slice(0,7))+" está cerrado. Reábrelo primero.");return;}
+    if(ct)ct.saldo+=monto;mm.ingresos.push({id:uid(),clase:"trabajo",sumoCta:ct?true:undefined,fijo:x.seguro?{concepto:x.concepto,monto:x.monto,fecha:x.fecha,seguro:true}:undefined,concepto:x.concepto||"Pago",monto,fecha:f,quien:"",cuentaId:ct?ct.id:"",cuenta:ct?ct.nombre:"",ret:0});
+    m.esperados=m.esperados.filter(y=>y!==x);llegoId="";alert("Listo: se anotó en lo que te entró en "+nombreMes(mm===m?k:f.slice(0,7))+", con "+fmt(monto)+" y fecha "+f+".");}
   else if(a==="addGasto"){const monto=parse(val("gMonto"));if(!monto){alert("Escribe cuánto.");return;}let c=m.cats.find(x=>x.id===val("gCat"));if(!c){c=m.cats.find(x=>x.key==="otros");if(!c){c={id:uid(),tipo:"estilo",nombre:"Otros gastos (no planeados)",plan:0,r1:0,r2:0,key:"otros"};m.cats.push(c);}}const f=val("gFecha")||fechaDef(k);
     if(f.slice(0,7)!==k){alert("Esa fecha no es de "+nombreMes(k)+".");return;}
     let pago=val("gPago");if(pago==="__tc"){const n=(prompt("¿Qué tarjeta? (ej. Tarjeta Falabella)")||"").trim();if(!n)return;const d={id:uid(),nombre:n,saldoIni:0,tasa:0,cuota:0,tc:true};S.deudas.push(d);pago=d.id;}
@@ -1055,7 +1058,7 @@ function vozGuardar(x){
   const act0=S.actual,tab0=S.tab,oc=S.cfg.ocultas,tam=()=>JSON.stringify([mm.ingresos,S.gmov,S.abonos,S.prestamos,S.cobros,S.mov,S.emprMov]).length,n0=tam();
   try{S.actual=k;S.tab=F[0];S.cfg.ocultas=[];render();
     if(x.tipo==="gasto"){if(cat==="__otro"){const o=mm.cats.find(y=>y.key==="otros"||/^otros/i.test(y.nombre));if(o)cat=o.id;}pon("gMonto",din);pon("gCat",cat);pon("gDet",x.det);pon("gFecha",x.fecha);pon("gPago",x.pago);const fe=document.getElementById("gFE");if(fe)fe.checked=!!x.fe;}
-    else if(x.tipo==="ingreso"){pon("inClase",x.clase);pon("inConcepto",x.det);pon("inMonto",din);pon("inFecha",x.fecha);pon("inCuenta",x.cuenta);pon("inPrest",x.prest);}
+    else if(x.tipo==="ingreso"){pon("inClase",x.clase);pon("inConcepto",x.det);pon("inMonto",din);pon("inFecha",x.fecha);pon("inCuenta",x.cuenta||"__luego");pon("inPrest",x.prest);}
     else if(x.tipo==="abono"){pon("abDeu",x.deuda);pon("abMonto",din);pon("abFecha",x.fecha);}
     else if(x.tipo==="preste"){pon("pPersona",x.persona);pon("pConcepto",x.det);pon("pMonto",din);pon("pFecha",x.fecha);}
     else{pon("mvTipo",x.tipo);pon("mvCta",x.cta);pon("mvMonto",din);pon("mvNota",x.tipo==="retiro"?x.det:"");pon("mvFecha",x.fecha);}

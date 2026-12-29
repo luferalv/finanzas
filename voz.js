@@ -381,7 +381,7 @@ function pintar() {
     } else if (x.tipo === "ingreso") {
       f += sel(i, "clase", "¿Qué fue?", [["trabajo", "💼 Pago por mi trabajo"], ["otro", "📈 Otro ingreso (venta, bono)"], ["regalo", "🎁 Regalo"], ["prestamo", "🏦 Me prestaron plata"], ...(c.prestamos.length ? [["reembolso", "↩️ Me devolvieron plata"]] : [])].map(o => op(o[0], o[1], x.clase)).join(""), 1);
       if (x.clase === "reembolso") f += sel(i, "prest", "¿Quién?", `<option value="">— Elige —</option>` + c.prestamos.map(p => op(p.id, p.persona + " · " + p.concepto, x.prest)).join(""), 1);
-      else if (c.pro) f += sel(i, "cuenta", "¿A qué cuenta llegó?", `<option value="">Sin decir</option>` + c.cuentas.map(y => op(y.id, (y.efectivo ? "💵 " : "🏦 ") + y.nombre, x.cuenta)).join(""), 1);
+      f += sel(i, "cuenta", "¿A qué cuenta llegó?", `<option value="">Sin decir</option>` + c.cuentas.map(y => op(y.id, (y.efectivo ? "💵 " : "🏦 ") + y.nombre, x.cuenta)).join(""), 1);
     } else if (x.tipo === "abono") f += sel(i, "deuda", "¿A cuál deuda?", `<option value="">— Elige —</option>` + c.deudas.map(d => op(d.id, d.nombre, x.deuda)).join(""), 1);
     else if (x.tipo === "preste") f += campo(i, "persona", "¿A quién?", `<input class="txt" @ value="${esc(x.persona)}">`, 1);
     else if (x.tipo === "aporte" || x.tipo === "retiro") f += sel(i, "cta", x.tipo === "aporte" ? "¿Para dónde?" : "¿De dónde?", (!H && x.tipo === "aporte" ? op("ahorro", "Ahorro del mes (págate primero)", x.cta) : "") + CT.map(o => op(o[0], o[1], x.cta)).join(""), 1);
