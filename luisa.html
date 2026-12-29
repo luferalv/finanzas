@@ -139,8 +139,8 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:12px 12px 24p
 </head>
 <body>
 <div class="top"><div class="wrap">
-  <h1>🌸 Mis finanzas · Luisa</h1><button id="btnAjustes" class="gear" aria-label="Ajustes">⚙️</button>
-  <div class="sub">Presupuesto al revés · 20 / 50 / 30 · Método Vortex <span id="proChip"></span></div>
+  <h1 id="titulo">🌸 Mis finanzas · Luisa</h1><button id="btnAjustes" class="gear" aria-label="Ajustes">⚙️</button>
+  <div class="sub"><span id="subt">Presupuesto al revés · 20 / 50 / 30 · Método Vortex</span> <span id="proChip"></span></div>
   <div class="monthbar">
     <button id="prevM" aria-label="Mes anterior">‹</button>
     <div class="m" id="mesNombre"></div>
@@ -429,6 +429,11 @@ function render(){
   document.getElementById("proChip").innerHTML=S.cfg.pro?' · <span class="chip pro">⭐ Super Pro</span>':"";
   const T=tabs();if(S.tab!=="ajustes"&&!T.some(t=>t[0]===S.tab))S.tab="inicio";
   document.getElementById("tabs").innerHTML=T.map(t=>`<button data-tab="${t[0]}" class="${S.tab===t[0]?"on":""}"><span>${t[1]}</span>${t[2]}</button>`).join("");
+  const so=solo&&S.tab==="emprendimientos"&&S.empr.find(e=>e.id===bil),ti=document.getElementById("titulo"),su=document.getElementById("subt");if(!so)solo=false;
+  if(!ti.dataset.t){ti.dataset.t=ti.textContent;su.dataset.t=su.textContent;}
+  ti.textContent=so?bico(so)+" "+so.nombre:ti.dataset.t;su.textContent=so?"Billetera de "+NOMBRE+" · conectada con sus finanzas":su.dataset.t;
+  if(so){document.getElementById("proChip").innerHTML="";document.getElementById("tabs").innerHTML=`<button id="soloIni"><span>🏠</span>Inicio</button><button class="on"><span>${bico(so)}</span>${esc(so.nombre)}</button><button data-bil="personal"><span>👤</span>Mis finanzas</button><button id="soloHog"><span>🏡</span>Hogar</button>`;
+    [["soloIni","index.html"],["soloHog","hogar.html"]].forEach(([i,u])=>{document.getElementById(i).onclick=async()=>{if(window.Nube&&window.Nube.ya)await window.Nube.ya();location.href=u;};});}
   const banner=dis?`<div class="banner closed">🔒 ${nombreMes(k)} está cerrado: puedes verlo y exportarlo. <button class="btn small ghost" data-act="reabrir">Reabrir para corregir</button></div>`:"";
   const V={inicio,ingresos,gastos,deudas,emprendimientos,pagos,metas,cimientos,anio,pro,mes,ajustes}[S.tab]||inicio;
   document.getElementById("app").innerHTML=banner+V(k,m,c,dis);bind();
@@ -769,12 +774,15 @@ function ajustes(k,m,c,dis){const cfg=S.cfg;
   <div class="card"><button class="btn ghost" data-tab="inicio">← Volver</button></div>`;
 }
 /* ---------- billeteras: plata de negocios o que me dan para manejar, separada de la mía ---------- */
+let quiere="",solo=false; // solo = abierta desde el inicio, como si fuera su propia app
+function abrirBil(id){if(!S.empr.some(e=>e.id===id)){quiere=id;return;}quiere="";solo=true;bil=id;S.tab="emprendimientos";render();window.scrollTo(0,0);}
+function leerBil(){const h=location.hash.match(/^#bil=([\w-]+)/);if(!h)return;history.replaceState(null,"",location.pathname);abrirBil(h[1]);}
 let bil=""; // billetera abierta ("" = lista, "nueva" = crear)
 const bico=e=>/\b3d\b|impresi/i.test(e.nombre)?"🖨️":e.encargo?"🧰":"🏪";
 const BTIPOS={encargo:"🧰 Plata que me dan para manejar (no es mía)",mio:"🏪 Un negocio mío",conjunto:"👥 Un negocio en conjunto"};
 const tipoBil=e=>e.encargo?"encargo":e.conjunto?"conjunto":"mio";
 function ponTipo(e,t){e.encargo=t==="encargo"||undefined;e.conjunto=t==="conjunto";}
-function irBil(id){if(id==="personal"){S.tab="inicio";bil="";}else{S.tab="emprendimientos";bil=id;if((S.cfg.ocultas||[]).includes("emprendimientos"))S.cfg.ocultas=S.cfg.ocultas.filter(x=>x!=="emprendimientos");}save();render();window.scrollTo(0,0);}
+function irBil(id){solo=false;if(id==="personal"){S.tab="inicio";bil="";}else{S.tab="emprendimientos";bil=id;if((S.cfg.ocultas||[]).includes("emprendimientos"))S.cfg.ocultas=S.cfg.ocultas.filter(x=>x!=="emprendimientos");}save();render();window.scrollTo(0,0);}
 function emprEntradas(e,hasta){let t=e.ini||0;Object.keys(S.meses).forEach(x=>{if(x<=(hasta||"9999-12"))S.meses[x].ingresos.forEach(i=>{if(i.clase==="empr"&&i.emprId===e.id)t+=i.monto;});});return t;}
 function emprSalidas(e,hasta){return S.emprMov.filter(v=>v.emprId===e.id&&v.fecha.slice(0,7)<=(hasta||"9999-12")).reduce((s,v)=>s+v.monto,0);}
 const saldoBil=e=>emprEntradas(e)-emprSalidas(e);
@@ -826,7 +834,7 @@ function emprendimientos(k,m,c,dis){
      <select class="txt" id="nbSig" aria-label="¿Cómo arranca?"><option value="">Hoy hay plata guardada</option><option value="-">Hoy me deben (puse de mi bolsillo)</option></select><input class="money" id="nbIni" inputmode="numeric" placeholder="$ ¿Cuánto? (opcional)"><button class="btn" data-act="addEmpr">Crear</button></div>
      <p class="help" style="margin:10px 0 0"><b>🧰 Me la dan para manejar:</b> es de otra persona o empresa. No es ingreso tuyo.<br><b>🏪 Negocio mío:</b> lo que vende es ingreso tuyo ante la DIAN.<br><b>👥 En conjunto:</b> ante la DIAN te cuenta la mitad.</p></div>`:""}`;}
   const sal=saldoBil(e),mv=movsBil(e,k),ent=mv.filter(v=>!v.sal).reduce((s,v)=>s+v.monto,0),sls=mv.filter(v=>v.sal).reduce((s,v)=>s+v.monto,0),tcs=S.deudas.filter(esTC);
-  return `<div class="card">${barraBil(e.id)}</div>
+  return `${solo?"":`<div class="card">${barraBil(e.id)}</div>`}
   <div class="card"><h2>${bico(e)} ${esc(e.nombre)}</h2><p class="help">${e.encargo?"Esta plata no es tuya: te la dan para manejarla. No cuenta como ingreso ni en tu 20/50/30.":"Plata del negocio, aparte de la tuya. Solo es tuyo lo que te pagas a ti."}</p>
    <div class="grid3"><div class="stat me"><div class="lbl">${sal<0?"Pusiste de tu bolsillo":"Debería haber"}</div><div class="val ${sal<0?"neg":""}">${fmt(Math.abs(sal))}</div>${sal<0?`<div class="help" style="margin:4px 0 0">${e.encargo?"Te lo deben. Cuando te lo devuelvan, anótalo como plata que te pasaron.":"El negocio te lo debe."}</div>`:""}</div>
     <div class="stat"><div class="lbl">Entró en ${nombreMes(k)}</div><div class="val">${fmt(ent)}</div></div><div class="stat"><div class="lbl">Salió en ${nombreMes(k)}</div><div class="val">${fmt(sls)}</div></div></div></div>
@@ -1103,7 +1111,7 @@ function planear(n){const ks=Object.keys(S.meses).sort(),base=S.meses[ks[ks.leng
 document.getElementById("nextM").addEventListener("click",()=>{const n=sigMes(S.actual);if(S.meses[n]||(n===sigMes(Object.keys(S.meses).sort().pop())&&planear(n))){S.actual=n;save();render();}});
 document.getElementById("mesNombre").addEventListener("change",e=>{const v=e.target.value;if(v==="__new"){const ks=Object.keys(S.meses).sort(),n=sigMes(ks[ks.length-1]);if(planear(n))S.actual=n;}else S.actual=v;save();render();window.scrollTo(0,0);});
 document.addEventListener("input",e=>{const i=e.target;if(!i.classList||!i.classList.contains("money")||i.dataset.tasa!==undefined)return;const d=i.value.replace(/\D/g,"");i.value=d?"$"+miles(+d):"";});
-window.APP={kind:"personal",slug:PERSONA==="L"?"luisa":"andres",persona:PERSONA,nombre:NOMBRE,key:KEY,get:()=>S,
+window.APP={quiere:()=>quiere,abrirBil,sembrar:L=>{L.forEach(x=>{const e={id:x.id,nombre:x.nombre,ini:0};ponTipo(e,x.tipo);S.empr.push(e);});S.cfg.bilSemb=true;save();render();},kind:"personal",slug:PERSONA==="L"?"luisa":"andres",persona:PERSONA,nombre:NOMBRE,key:KEY,get:()=>S,
   set:d=>{const tab=S&&S.tab,act=S&&S.actual;S=d;load2();if(tab)S.tab=tab;if(act&&S.meses[act])S.actual=act;localStorage.setItem(KEY,JSON.stringify(S));render();},
   voz:{ctx:()=>{const k=hoyMes(),m=S.meses[k]||M();return{cats:m.cats.map(x=>({id:x.id,nombre:x.nombre,key:x.key})).filter(x=>x.key!=="ahorro"),tcs:S.deudas.filter(esTC).map(d=>({id:d.id,nombre:d.nombre})),
       deudas:S.deudas.filter(d=>saldoDeuda(d)>0).map(d=>({id:d.id,nombre:d.nombre})),cuentas:S.cuentas.map(x=>({id:x.id,nombre:x.nombre,efectivo:!!x.efectivo})),
@@ -1111,7 +1119,7 @@ window.APP={kind:"personal",slug:PERSONA==="L"?"luisa":"andres",persona:PERSONA,
     aprender:o=>{S.cfg.voz=Object.assign(S.cfg.voz||{},o);save();},guardar:vozGuardar},
   envio:()=>{const k=S.actual,c=calc(k);return{tipo:"envio-hogar",persona:PERSONA,mes:k,ingreso:c.ing+c.espS||c.ref,aporteQ1:c.casa.r1,aporteQ2:c.casa.r2};},
   tieneDatos:()=>S.empr.length>0||Object.values(S.meses).some(m=>m.ingresos.length||m.cats.some(c=>c.r1||c.r2||c.plan))||S.deudas.some(d=>d.saldoIni||d.cuota)};
-load();render();
+load();render();leerBil();window.addEventListener("hashchange",leerBil);
 })();
 </script>
 <script src="voz.js"></script>

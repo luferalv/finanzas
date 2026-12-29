@@ -13,10 +13,22 @@ const CONFIG = {
 };
 // Cuentas autorizadas (huella SHA-256 del correo; el correo no queda escrito aquí).
 const QUIEN = {
-  "e684a1ad3bd9a2679cc430a250354b865a1ee5f0a083f555d2947c9b2e3db7d7": { p: "L", nombre: "Luisa", app: "luisa.html" },
-  "3dd1f4863809fba1905bb26ece79e82af595402753bd5d177b742fda54af1461": { p: "A", nombre: "Andrés", app: "andres.html" }
+  "e684a1ad3bd9a2679cc430a250354b865a1ee5f0a083f555d2947c9b2e3db7d7": { p: "L", nombre: "Luisa", app: "luisa.html", bil: "b6ahqQunID8vI4RQa6WPQOQYHKmQtFlg6wYMj8vGQUpTNJb4bK+W7W0xabb8LvGaCbY39qKVIvI9A5Tv+wJriB5vlw5RCs2XxmoYt0gau9Hu/9C5V10LQn6eaovZh67eiTs8Coifd/4p9yhWrDbnJuCdisQowmuwvutVi2eIHURbsaQM0qsnRbyZwOaer68p7AIDiII=" },
+  "3dd1f4863809fba1905bb26ece79e82af595402753bd5d177b742fda54af1461": { p: "A", nombre: "Andrés", app: "andres.html", bil: "iu0ocu5oZuBXN4/pKoSMbEhnn1pf0s+IBZ/lclskXfcdpbpClXkidQx2PcgC6I4KEThlf8WMaD6BmzQxnASxSpyUUsC83pXsZ69HXf5s/5PcwTNU+NzWzINN3WQMjxsw846BjrLhxIQ063syFCnf7u7tp5ebDSkMltdvqs4sp/n9VADMyHUv4Wyy408lQhCc8FB+ALsC" }
 };
 async function huella(t) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join(""); }
+
+// Billeteras con las que arranca cada persona. Van cifradas con su correo para que los nombres no se lean en este código público.
+async function billeterasDe(u, q) {
+  try {
+    const k = await crypto.subtle.importKey("raw", await crypto.subtle.digest("SHA-256", new TextEncoder().encode("billeteras:" + correo(u))), "AES-GCM", false, ["decrypt"]);
+    const d = Uint8Array.from(atob(q.bil), c => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: d.slice(0, 12) }, k, d.slice(12)))).map((x, i) => ({ id: "bil" + (i + 1), nombre: x.n, tipo: x.t }));
+  } catch (e) { console.warn("billeteras", e); return []; }
+}
+const llano = t => String(t || "").normalize("NFD").replace(/[^\w ]/g, "").toLowerCase().trim(), es3d = t => /3 ?d\b|impresi/.test(llano(t));
+// La que la persona ya tenga con ese nombre (aunque la haya escrito un poco distinto)
+const yaEsta = (empr, x) => empr.find(e => e.id === x.id) || empr.find(e => es3d(x.nombre) ? es3d(e.nombre) : llano(e.nombre).slice(0, 8) === llano(x.nombre).slice(0, 8));
 
 const fb = initializeApp(CONFIG);
 const auth = getAuth(fb);
@@ -28,6 +40,15 @@ getRedirectResult(auth).catch(() => {});
 
 /* ================= Pantalla principal ================= */
 if (!APP) {
+  // Un botón por billetera, que abre directo en ella
+  const botones = (data, sem, q) => {
+    let S = {}; try { S = JSON.parse(data) || {}; } catch (e) {}
+    const empr = S.empr || [], L = empr.concat(S.cfg && S.cfg.bilSemb ? [] : sem.filter(x => !yaEsta(empr, x)).map(x => ({ id: x.id, nombre: x.nombre, encargo: x.tipo === "encargo" })));
+    $("bils").replaceChildren(...L.map(e => { const a = document.createElement("a"), i = document.createElement("span"); a.className = "app"; a.href = q.app + "#bil=" + encodeURIComponent(e.id);
+      a.style.background = es3d(e.nombre) ? "linear-gradient(135deg,#14b8a6,#134e4a)" : e.encargo ? "linear-gradient(135deg,#d97706,#5b2c0a)" : "linear-gradient(135deg,#64748b,#1e293b)";
+      i.textContent = es3d(e.nombre) ? "🖨️" : e.encargo ? "🧰" : "🏪"; a.append(i, e.nombre); return a; }));
+  };
+  let dejar = null;
   const ver = id => ["cargando", "login", "menu"].forEach(x => $(x).classList.toggle("hidden", x !== id));
   $("entrar").onclick = async () => {
     $("msg").textContent = "";
@@ -40,13 +61,19 @@ if (!APP) {
   };
   $("salir").onclick = () => signOut(auth);
   onAuthStateChanged(auth, async u => {
-    if (!u) { ver("login"); return; }
+    if (dejar) { dejar(); dejar = null; }
+    if (!u) { $("bils").replaceChildren(); ver("login"); return; }
     const q = await quienEs(u);
     if (!q) { await signOut(auth); $("msg").textContent = "La cuenta " + correo(u) + " no tiene acceso. Entra con tu cuenta autorizada."; ver("login"); return; }
     localStorage.setItem("finanzasQuien", q.p);
     $("hola").textContent = "Hola, " + q.nombre + " 👋";
     $("aL").classList.toggle("hidden", q.p !== "L"); $("aA").classList.toggle("hidden", q.p !== "A");
+    const sem = await billeterasDe(u, q); botones(localStorage.getItem("appPersonal_" + q.p + "_v1"), sem, q);
     ver("menu");
+    try {
+      let db; try { db = initializeFirestore(fb, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); } catch (e) { db = initializeFirestore(fb, {}); }
+      dejar = onSnapshot(doc(db, "users", u.uid, "apps", q.app.replace(".html", "")), s => { if (s.exists() && s.data().data) botones(s.data().data, sem, q); }, e => console.warn(e));
+    } catch (e) { console.warn(e); }
   });
 } else {
 /* ================= Dentro de cada app ================= */
@@ -179,14 +206,22 @@ function revisarEnvios(d) {
   }
   if (llegaron.length) { window.Nube.push(); toast("📬 Llegó a la casa: " + llegaron.join(" · ")); }
 }
+// Deja creadas las billeteras de arranque una sola vez, ya con lo de la nube a la vista para no repetir ninguna
+let semillas = [];
+function sembrar() {
+  if (APP.kind !== "personal" || !semillas.length) return;
+  if (!APP.get().cfg.bilSemb) APP.sembrar(semillas.filter(x => !yaEsta(APP.get().empr, x)));
+  const x = APP.quiere() && semillas.find(y => y.id === APP.quiere()), e = x && yaEsta(APP.get().empr, x); if (e) APP.abrirBil(e.id);
+}
 function escuchar(r) {
   if (unsub) unsub(); ref = r; listo = false; let primera = true;
-  unsub = onSnapshot(ref, s => {
+  unsub = onSnapshot(ref, { includeMetadataChanges: true }, s => {
     listo = true;
-    if (!s.exists()) { if (primera) subir(); primera = false; estado("☁️ Guardado"); return; }
+    const servidor = !s.metadata.fromCache && !s.metadata.hasPendingWrites;
+    if (!s.exists()) { if (servidor) sembrar(); if (primera) subir(); primera = false; estado("☁️ Guardado"); return; }
     const d = s.data(); ultimo = d;
     aplicarDatos(d, primera, s.metadata.hasPendingWrites);
-    if (APP.kind === "hogar") revisarEnvios(d);
+    if (APP.kind === "hogar") revisarEnvios(d); else if (servidor) sembrar();
     primera = false; if (!s.metadata.hasPendingWrites) estado("☁️ Guardado");
   }, e => { console.warn(e); estado(e && e.code === "permission-denied" ? "🔒 Sin permiso" : "☁️ Sin conexión"); });
 }
@@ -196,6 +231,7 @@ onAuthStateChanged(auth, async u => {
   if (!u) { location.replace("index.html"); return; }
   const q = await quienEs(u);
   if (!q || (APP.kind === "personal" && q.p !== APP.persona)) { location.replace("index.html"); return; }
+  if (APP.kind === "personal") semillas = await billeterasDe(u, q);
   user = u;
   escuchar(APP.kind === "hogar" ? HOGAR() : doc(db, "users", u.uid, "apps", APP.slug));
 });
