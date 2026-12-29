@@ -256,7 +256,9 @@ const mesesEntre=(a,b)=>{const[y1,m1]=a.split("-").map(Number),[y2,m2]=b.split("
 function acumFondo(f,hasta){return S.fondoMov.filter(v=>v.fondoId===f.id&&v.fecha.slice(0,7)<=(hasta||"9999-12")).reduce((s,v)=>s+(v.tipo==="aporte"?v.monto:-v.monto),0);}
 function aportesFondo(f,k){return S.fondoMov.filter(v=>v.fondoId===f.id&&v.tipo==="aporte"&&!v.inicial&&v.fecha.slice(0,7)===k).reduce((s,v)=>s+v.monto,0);}
 function mesesFondo(f,k){if(!f.fecha)return 0;return Math.max(1,mesesEntre(k,f.fecha.slice(0,7)));}
-function cuotaFondo(f,k){if(pausa(k)[f.id])return 0;if(!f.objetivo||!f.fecha)return 0;if(f.fecha.slice(0,7)<k)return 0;const falta=f.objetivo-acumFondo(f,antMes(k));return falta<=0?0:Math.ceil(falta/mesesFondo(f,k)/1000)*1000;}
+const pagosFondo=(f,k)=>S.fondoMov.filter(v=>v.fondoId===f.id&&v.tipo==="pago"&&v.fecha.slice(0,7)===k);
+function cuotaFondo(f,k){const pg=pagosFondo(f,k).find(v=>v.plan!=null);if(pg)return pg.plan; // ya pagado: el mes conserva la cuota que tenía
+  if(pausa(k)[f.id])return 0;if(!f.objetivo||!f.fecha)return 0;if(f.fecha.slice(0,7)<k)return 0;const falta=f.objetivo-acumFondo(f,antMes(k));return falta<=0?0:Math.ceil(falta/mesesFondo(f,k)/1000)*1000;}
 // Días de pago (cfg.diasPago, por defecto 15 y 30). Cada gasto sale del último pago antes de su día.
 // Lado 1 (izquierda) = el pago que cubre el inicio del mes (con 15 y 30 es el del 30); lado 2 = el otro. Sin día → mitad y mitad
 const diasPago=()=>{const d=(S.cfg.diasPago||[15,30]).map(n=>Math.min(31,Math.max(1,+n||1)));return d[0]<=d[1]?d:[d[1],d[0]];};
@@ -568,7 +570,7 @@ function gastos(k,m,c,dis){
   ${quincenasCard(k,m,c)}
    <div class="card"><h2>🧾 Mi presupuesto de ${nombreMes(k)}</h2><p class="help">Orden del presupuesto al revés: primero te pagas a ti, luego lo esencial, y con lo que queda, tus gustos. El planeado se repite cada mes.</p>
    <div class="row"><span>Planeado</span><b>${fmt(c.plan)}</b></div><div class="row"><span>Gastado / separado</span><b>${fmt(c.real)}</b></div></div>
-   <div class="card"><h2>¿En qué se me fue este mes?</h2>${hbars(gastoCats([k]))}</div>
+   <div class="card"><h2>¿En qué se me fue este mes?</h2>${pagoCortoUI(k)}${hbars(gastoCats([k]))}${pagadoConAhorro(k)}</div>
    ${grupo("ahorro")}${grupo("esencial")}${grupo("estilo")}`;
 }
 
@@ -635,8 +637,15 @@ function stackChart(cols,series,colors){
 function gastoCats(ks){const acc={},tipo={};
   ks.forEach(mk=>{const mm=S.meses[mk];if(!mm)return;mm.cats.forEach(x=>{if(x.key==="ahorro")return;const n=x.nombre.trim();acc[n]=(acc[n]||0)+x.r1+x.r2;tipo[n]=x.tipo;});
     const ssr=mm.ss.r1+mm.ss.r2;if(ssr){acc["Seguridad social"]=(acc["Seguridad social"]||0)+ssr;tipo["Seguridad social"]="esencial";}
-    const ab=abonosMes(mk);if(ab){acc["Abonos a deudas"]=(acc["Abonos a deudas"]||0)+ab;tipo["Abonos a deudas"]="esencial";}});
+    const ab=abonosMes(mk);if(ab){acc["Abonos a deudas"]=(acc["Abonos a deudas"]||0)+ab;tipo["Abonos a deudas"]="esencial";}
+    S.fondos.filter(f=>f.tipo==="prov").forEach(f=>{const a=aportesFondo(f,mk),n=(f.nombre||"").trim()||"Pagos del año";if(a){acc[n]=(acc[n]||0)+a;tipo[n]=tipo[n]||"esencial";}});});
   return Object.keys(acc).filter(n=>acc[n]>0).sort((a,b)=>acc[b]-acc[a]).map(n=>[n,acc[n],tipo[n]]);}
+// Pagos del año hechos con plata apartada antes: ya se contó cuando se apartó, o la tenía de antes
+function pagadoConAhorro(k){return S.fondos.filter(f=>f.tipo==="prov").map(f=>[f.nombre,pagosFondo(f,k).reduce((s,v)=>s+v.monto,0)-aportesFondo(f,k)]).filter(x=>x[1]>0)
+  .map(x=>`<p class="help" style="margin:8px 0 0">📆 ${esc(x[0])}: pagaste ${fmt(x[1])} con plata que ya tenías apartada de antes. No se suma otra vez a los gastos de este mes.</p>`).join("");}
+// Pagos marcados antes del arreglo: solo guardaban lo que estaba apartado y el resto se perdía
+function pagoCorto(k){const m=S.meses[k];if(!m||m.cerrado)return [];return S.fondos.filter(f=>f.tipo==="prov").flatMap(f=>pagosFondo(f,k).slice(-1).filter(v=>v.plan==null&&!v.visto&&f.objetivo>v.monto).map(v=>({f,v,falta:f.objetivo-v.monto})));}
+const pagoCortoUI=k=>pagoCorto(k).map(({f,v,falta})=>`<div class="light y" style="margin:8px 0"><span class="dot">⚠️</span><div><b>${esc(f.nombre)}: faltan ${fmt(falta)} en tus gastos.</b> Lo marcaste como pagado, pero solo se contaron ${fmt(v.monto)}, que era lo apartado.<div class="actions" style="margin-top:8px"><button class="btn small" data-pcorto="${v.id}">Sumar ${fmt(falta)} a mis gastos</button><button class="btn small ghost" data-pvisto="${v.id}">Ya lo anoté aparte</button></div></div></div>`).join("");
 function hbars(rows){if(!rows.length)return `<p class="help">Aún no hay gastos anotados.</p>`;const tot=rows.reduce((s,x)=>s+x[1],0),col={esencial:SERIES[1],estilo:SERIES[2]};
   return `<div class="legend"><span><i style="background:${SERIES[1]}"></i>Esenciales</span><span><i style="background:${SERIES[2]}"></i>Estilo de vida</span></div>`+rows.map(f=>`<div class="hbar"><span>${esc(f[0])}</span><div class="track"><i style="width:${f[1]/rows[0][1]*100}%;background:${col[f[2]]||OTROS}"></i></div><span><b>${fmt(f[1])}</b> <small>${pct(f[1]/tot)}</small></span></div>`).join("");}
 function anio(k){
@@ -759,7 +768,7 @@ function fondoCard(f,k,dis){const ac=acumFondo(f,"9999-12"),cu=cuotaFondo(f,k),a
      ${f.tipo==="prov"?`<button class="btn small ghost" data-fpago="${f.id}">✅ Ya lo pagué</button>`:`<button class="btn small ghost" data-fpago="${f.id}">Usé esta plata</button>`}</div>`}</div>`;}
 function pagos(k,m,c,dis){const fs=S.fondos.filter(f=>f.tipo==="prov");
   return `<div class="card"><h2>📆 Pagos del año</h2><p class="help">Lo que llega una o dos veces al año (SOAT, impuesto del vehículo, tecnomecánica, matrícula, seguros) se divide en cuotas mensuales para que no te tome por sorpresa. La cuota sale de lo que falta entre los meses que quedan, y se suma sola a tus <b>esenciales</b>.</p>
-   <div class="row"><span><b>Total a apartar en ${nombreMes(k)}</b></span><b style="font-size:18px">${fmt(c.provPlan)}</b></div><div class="row"><span>Ya apartaste</span><b>${fmt(c.provReal)}</b></div></div>
+   <div class="row"><span><b>Total a apartar en ${nombreMes(k)}</b></span><b style="font-size:18px">${fmt(c.provPlan)}</b></div><div class="row"><span>Ya apartaste o pagaste</span><b>${fmt(c.provReal)}</b></div>${pagoCortoUI(k)}</div>
    <div class="light y"><span class="dot">💡</span><div><b>Recuerda:</b> guarda esta plata en una cuenta aparte, no en la del día a día. Cuando pagues, toca "Ya lo pagué" y la fecha pasa sola al año siguiente.</div></div>
    ${fs.map(f=>`<div class="card">${fondoCard(f,k,dis)}</div>`).join("")}
    ${dis?"":`<div class="card"><h3>Agregar un pago</h3><div class="actions">${["SOAT","Impuesto vehicular","Tecnomecánica","Seguro","Matrícula","Otro"].map(n=>`<button class="btn small ghost" data-addfondo="prov" data-n="${n}">+ ${n}</button>`).join("")}</div></div>`}`;}
@@ -959,11 +968,18 @@ function bind(){
   Q("[data-fini]",e=>{const f=S.fondos.find(x=>x.id===e.dataset.fini),k=S.actual;const monto=parse(prompt("¿Cuánto tenías ya guardado para esto antes de usar la app?","")||"");if(!monto)return;
     S.fondoMov.push({id:uid(),fondoId:f.id,tipo:"aporte",inicial:true,monto,fecha:fechaDef(antMes(k)).slice(0,8)+"01"});up();});
   Q("[data-fpago]",e=>{const f=S.fondos.find(x=>x.id===e.dataset.fpago),k=S.actual,ac=acumFondo(f,"9999-12");
-    const v=parse(prompt(f.tipo==="prov"?"¿Cuánto pagaste?":"¿Cuánto usaste?","$"+miles(Math.min(ac,f.objetivo||ac)))||"");if(!v)return;
-    S.fondoMov.push({id:uid(),fondoId:f.id,tipo:"pago",monto:Math.min(v,Math.max(ac,0)),fecha:fechaDef(k)});
-    if(v>ac)alert("Pagaste "+fmt(v-ac)+" más de lo que tenías apartado. Anota esa diferencia en Gastos.");
+    const prov=f.tipo==="prov",v=parse(prompt(prov?"¿Cuánto pagaste?":"¿Cuánto usaste?","$"+miles(prov?(f.objetivo||ac):Math.min(ac,f.objetivo||ac)))||"");if(!v)return;
+    const plan=prov?cuotaFondo(f,k):undefined,falta=v-Math.max(ac,0),deAntes=Math.min(v,Math.max(ac,0))-aportesFondo(f,k);
+    // Lo que no estaba apartado se cuenta como gasto de este mes; lo apartado ya se contó
+    if(prov&&falta>0)S.fondoMov.push({id:uid(),fondoId:f.id,tipo:"aporte",monto:falta,fecha:fechaDef(k)});
+    S.fondoMov.push({id:uid(),fondoId:f.id,tipo:"pago",monto:prov?v:Math.min(v,Math.max(ac,0)),plan,fecha:fechaDef(k)});
+    if(!prov&&falta>0)alert("Usaste "+fmt(falta)+" más de lo que tenías apartado. Anota esa diferencia en Gastos.");
+    if(prov)alert("Listo: "+f.nombre+" quedó pagado."+(falta>0?" "+fmt(falta)+" no estaban apartados y se sumaron a tus gastos de "+nombreMes(k)+".":"")+(deAntes>0?" Usaste plata apartada de antes: si salió de una de tus cuentas de Inicio, actualiza su saldo.":""));
     if(f.tipo==="prov"&&f.fecha){const[y,mm,dd]=f.fecha.split("-");f.fecha=(+y+1)+"-"+mm+"-"+dd;f.objetivo=v;}
     up();});
+  Q("[data-pcorto]",e=>{const x=pagoCorto(S.actual).find(y=>y.v.id===e.dataset.pcorto);if(!x)return;
+    S.fondoMov.push({id:uid(),fondoId:x.f.id,tipo:"aporte",monto:x.falta,fecha:x.v.fecha});x.v.monto+=x.falta;x.v.plan=aportesFondo(x.f,S.actual);up();});
+  Q("[data-pvisto]",e=>{const v=S.fondoMov.find(y=>y.id===e.dataset.pvisto);if(v){v.visto=true;up();}});
   Q("[data-vis]",e=>{const k=e.dataset.vis,oc=S.cfg.ocultas=S.cfg.ocultas||[];const i=oc.indexOf(k);if(i>=0)oc.splice(i,1);else oc.push(k);up();});
   Q("[data-delem]",e=>{if(confirm("¿Borrar este movimiento?")){borrarBil(e.dataset.delem);up();}});
   Q("input[data-deutc]",e=>{S.deudas.find(x=>x.id===e.dataset.deutc).tc=e.checked;up();},"change");
@@ -1098,6 +1114,7 @@ function csv(k){const m=S.meses[k],c=calc(k),q=v=>`"${String(v).replace(/"/g,'""
   m.cats.forEach(x=>r.push([k,TIPOS[x.tipo][0].replace(/^\S+ /,""),x.nombre,x.key==="ahorro"?ahorroDe(k,c.ref):x.plan,x.r1,x.r2,x.r1+x.r2]));
   r.push([k,"Esenciales","Seguridad social",Math.round(c.ss.total),m.ss.r1,m.ss.r2,m.ss.r1+m.ss.r2]);
   r.push([k,"Esenciales","Abonos a deudas",c.cuotas,abonosMes(k,1),abonosMes(k,2),c.abo]);
+  S.fondos.filter(f=>f.tipo==="prov").forEach(f=>{const cu=cuotaFondo(f,k),q=n=>S.fondoMov.filter(v=>v.fondoId===f.id&&v.tipo==="aporte"&&!v.inicial&&v.fecha.slice(0,7)===k&&quincena(v.fecha)===n).reduce((s,v)=>s+v.monto,0);if(cu||q(1)||q(2))r.push([k,"Esenciales",f.nombre,cu,q(1),q(2),q(1)+q(2)]);});
   return "\ufeff"+r.map(x=>x.map(q).join(";")).join("\r\n");}
 function reporte(k){const m=S.meses[k],c=calc(k);
   const rows=tipo=>m.cats.filter(x=>x.tipo===tipo).map(x=>`<tr><td>${esc(x.nombre)}</td><td>${fmt(x.key==="ahorro"?ahorroDe(k,c.ref):x.plan)}</td><td>${fmt(x.r1+x.r2)}</td></tr>`).join("");
@@ -1106,7 +1123,7 @@ function reporte(k){const m=S.meses[k],c=calc(k);
 <h1>${esc(NOMBRE)} · ${nombreMes(k)}</h1><p>Generado el ${new Date().toLocaleDateString("es-CO")}${m.cerrado?" · mes cerrado":""}</p>
 <div class="c"><table><tr><td>Ingresos</td><td>${fmt(c.ing)}</td></tr><tr><td>Págate primero</td><td>${fmt(c.t.ahorro.real)} (${c.ing?pct(c.t.ahorro.real/c.ing):"-"})</td></tr><tr><td>Esenciales</td><td>${fmt(c.t.esencial.real)} (${c.ing?pct(c.t.esencial.real/c.ing):"-"})</td></tr><tr><td>Estilo de vida</td><td>${fmt(c.t.estilo.real)} (${c.ing?pct(c.t.estilo.real/c.ing):"-"})</td></tr><tr><td><b>Me quedó</b></td><td><b>${fmt(c.queda)}</b></td></tr></table></div>
 <div class="c"><h3>Ingresos</h3><table><tr><th>Fecha</th><th>De</th><th>Monto</th></tr>${m.ingresos.map(i=>`<tr><td>${esc(i.fecha)}</td><td>${esc(i.concepto)}${i.quien?" · consignó "+esc(i.quien):""}</td><td>${fmt(i.monto)}</td></tr>`).join("")}</table></div>
-<div class="c"><h3>Presupuesto</h3><table><tr><th>Concepto</th><th>Planeado</th><th>Real</th></tr>${rows("ahorro")}${rows("esencial")}<tr><td>Seguridad social</td><td>${fmt(c.ss.total)}</td><td>${fmt(m.ss.r1+m.ss.r2)}</td></tr><tr><td>Abonos a deudas</td><td>${fmt(c.cuotas)}</td><td>${fmt(c.abo)}</td></tr>${rows("estilo")}</table></div>
+<div class="c"><h3>Presupuesto</h3><table><tr><th>Concepto</th><th>Planeado</th><th>Real</th></tr>${rows("ahorro")}${rows("esencial")}<tr><td>Seguridad social</td><td>${fmt(c.ss.total)}</td><td>${fmt(m.ss.r1+m.ss.r2)}</td></tr><tr><td>Abonos a deudas</td><td>${fmt(c.cuotas)}</td><td>${fmt(c.abo)}</td></tr>${S.fondos.filter(f=>f.tipo==="prov"&&(cuotaFondo(f,k)||aportesFondo(f,k))).map(f=>`<tr><td>${esc(f.nombre)}</td><td>${fmt(cuotaFondo(f,k))}</td><td>${fmt(aportesFondo(f,k))}</td></tr>`).join("")}${rows("estilo")}</table></div>
 <div class="c"><h3>Deudas al cierre</h3><table><tr><th>Deuda</th><th>Interés E.A.</th><th>Saldo</th></tr>${deu}</table></div></body></html>`;}
 document.getElementById("fileRestore").addEventListener("change",e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();
   r.onload=()=>{try{const d=JSON.parse(r.result);if(!d||!d.meses||!d.cfg){alert("Ese archivo no es un respaldo de esta app.");return;}
