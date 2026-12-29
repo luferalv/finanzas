@@ -418,7 +418,7 @@ function calc(k){
 }
 
 /* ---------- vistas ---------- */
-const ctaSel=(id,ph,luego)=>`<select class="txt" id="${id}"><option value="">${ph}</option>${S.cuentas.map(c=>`<option value="${c.id}">${c.efectivo?"💵":"🏦"} ${esc(c.nombre)}</option>`).join("")}${luego?`<option value="__luego">🤷 No sé todavía</option>`:""}<option value="__new">➕ Agregar otra cuenta…</option></select>`;
+const ctaSel=(id,ph,luego)=>`<select class="txt" id="${id}" aria-label="${ph}" ${luego?'style="grid-column:1/-1"':""}><option value="">${ph}</option>${S.cuentas.map(c=>`<option value="${c.id}">${c.efectivo?"💵":"🏦"} ${esc(c.nombre)}</option>`).join("")}${luego?`<option value="__luego">🤷 No sé todavía</option>`:""}<option value="__new">➕ Agregar otra cuenta…</option></select>`;
 let llegoId=""; // ingreso esperado que se está marcando como recibido
 const esEfectivo=i=>{const c=i.cuentaId&&S.cuentas.find(x=>x.id===i.cuentaId);return !!(c&&c.efectivo);};
 const quienes=()=>{const set=new Set();Object.values(S.meses).forEach(m=>m.ingresos.forEach(i=>{if(i.quien)set.add(i.quien.trim());}));return [...set].sort();};
